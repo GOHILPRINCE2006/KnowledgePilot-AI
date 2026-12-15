@@ -1,0 +1,32 @@
+# Python cache & test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Node.js dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Local environment files
+.env
+.env.*
+
+# IDE-generated files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Operating-system-generated files
+.DS_Store
+Thumbs.db
+desktop.ini
