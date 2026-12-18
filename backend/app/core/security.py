@@ -7,7 +7,8 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from jwt import InvalidTokenError
 
 from app.core.config import get_settings
-from app.models.platform_user import PlatformRole
+from app.models.organization import OrganizationRole
+from app.models.user import PlatformRole
 
 PASSWORD_MIN_LENGTH = 8
 PASSWORD_MAX_LENGTH = 128
@@ -96,5 +97,45 @@ def decode_access_token(token: str) -> dict[str, Any]:
         options={"require": ["sub", "role", "type", "exp"]},
     )
     if payload.get("type") != "access":
+        raise InvalidTokenError("Invalid token type.")
+    return payload
+
+
+def create_org_access_token(
+    *,
+    subject: str,
+    organization_id: str,
+    role: OrganizationRole,
+    expires_delta: timedelta | None = None,
+) -> str:
+    """Create a signed JWT access token scoped to an organization user session."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=settings.jwt_expire_minutes))
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "org_id": organization_id,
+        "role": role.value,
+        "type": "org_access",
+        "iat": now,
+        "exp": expire,
+    }
+    return jwt.encode(
+        payload,
+        _get_jwt_secret(),
+        algorithm=settings.jwt_algorithm,
+    )
+
+
+def decode_org_access_token(token: str) -> dict[str, Any]:
+    """Decode and validate a signed JWT access token for an organization user."""
+    settings = get_settings()
+    payload = jwt.decode(
+        token,
+        _get_jwt_secret(),
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["sub", "org_id", "role", "type", "exp"]},
+    )
+    if payload.get("type") != "org_access":
         raise InvalidTokenError("Invalid token type.")
     return payload

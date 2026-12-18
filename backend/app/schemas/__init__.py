@@ -1,10 +1,25 @@
-from app.schemas.platform_user import (
+from app.schemas.organization import (
+    OrgAuthResponse,
+    OrganizationCreateRequest,
+    OrganizationInitialOwnerRequest,
+    OrganizationListResponse,
+    OrganizationMemberCreateRequest,
+    OrganizationMemberListResponse,
+    OrganizationMembershipRead,
+    OrganizationMemberUpdateRequest,
+    OrganizationRead,
+    OrganizationStatusUpdateRequest,
+    OrganizationUpdateRequest,
+    OrgLoginRequest,
+    OrgSessionRead,
+)
+from app.schemas.user import (
     AdminCreateRequest,
     AdminStatusUpdateRequest,
     AuthResponse,
     LoginRequest,
     MessageResponse,
-    PlatformUserRead,
+    UserRead,
 )
 
 __all__ = [
@@ -13,5 +28,18 @@ __all__ = [
     "AuthResponse",
     "LoginRequest",
     "MessageResponse",
-    "PlatformUserRead",
+    "OrgAuthResponse",
+    "OrgLoginRequest",
+    "OrgSessionRead",
+    "OrganizationCreateRequest",
+    "OrganizationInitialOwnerRequest",
+    "OrganizationListResponse",
+    "OrganizationMemberCreateRequest",
+    "OrganizationMemberListResponse",
+    "OrganizationMemberUpdateRequest",
+    "OrganizationMembershipRead",
+    "OrganizationRead",
+    "OrganizationStatusUpdateRequest",
+    "OrganizationUpdateRequest",
+    "UserRead",
 ]

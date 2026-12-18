@@ -1,0 +1,573 @@
+import uuid
+from collections.abc import Generator
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import hash_password
+from app.db.session import get_db, get_engine
+from app.main import app
+from app.models.user import PlatformRole, User
+
+
+@pytest.fixture()
+def db_session() -> Generator[Session, None, None]:
+    """Provide a real PostgreSQL session wrapped in a rolled-back transaction."""
+    settings = get_settings()
+    if not settings.database_url:
+        pytest.skip("DATABASE_URL is not configured in backend/.env")
+
+    engine = get_engine()
+    connection = engine.connect()
+    outer_tx = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield session
+    finally:
+        session.close()
+        outer_tx.rollback()
+        connection.close()
+
+
+@pytest.fixture()
+def client(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> Generator[TestClient, None, None]:
+    """Provide a FastAPI TestClient wired to the transactional database session."""
+    get_settings.cache_clear()
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "test-only-super-secret-signing-key-with-at-least-32-chars",
+    )
+    monkeypatch.setenv("AUTH_COOKIE_SECURE", "false")
+
+    def override_get_db() -> Generator[Session, None, None]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+        get_settings.cache_clear()
+
+
+def _create_user(
+    db_session: Session,
+    *,
+    role: PlatformRole,
+    email: str,
+    password: str,
+    full_name: str,
+) -> User:
+    user = User(
+        full_name=full_name,
+        email=email,
+        password_hash=hash_password(password),
+        platform_role=role,
+        is_active=True,
+        is_verified=True,
+        must_change_password=False,
+    )
+    db_session.add(user)
+    db_session.commit()
+    db_session.refresh(user)
+    return user
+
+
+def _platform_login(client: TestClient, email: str, password: str) -> None:
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": password},
+    )
+    assert resp.status_code == 200
+
+
+def test_organization_endpoints_require_auth(client: TestClient) -> None:
+    org_id = uuid.uuid4()
+    membership_id = uuid.uuid4()
+
+    assert client.get("/api/v1/platform/organizations").status_code == 401
+    assert (
+        client.post(
+            "/api/v1/platform/organizations",
+            json={"name": "Acme Corp"},
+        ).status_code
+        == 401
+    )
+    assert client.get(f"/api/v1/platform/organizations/{org_id}").status_code == 401
+    assert (
+        client.patch(
+            f"/api/v1/platform/organizations/{org_id}",
+            json={"name": "Acme Updated"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.patch(
+            f"/api/v1/platform/organizations/{org_id}/status",
+            json={"status": "SUSPENDED"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.get(f"/api/v1/platform/organizations/{org_id}/members").status_code
+        == 401
+    )
+    assert (
+        client.post(
+            f"/api/v1/platform/organizations/{org_id}/members",
+            json={
+                "full_name": "Jane Doe",
+                "email": "jane@acme.example.com",
+                "password": "StrongPassword!2026",
+            },
+        ).status_code
+        == 401
+    )
+    assert (
+        client.patch(
+            f"/api/v1/platform/organizations/{org_id}/members/{membership_id}",
+            json={"role": "ADMIN"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.delete(
+            f"/api/v1/platform/organizations/{org_id}/members/{membership_id}"
+        ).status_code
+        == 401
+    )
+
+    assert client.get("/api/v1/org/auth/me").status_code == 401
+    assert client.get("/api/v1/org/members").status_code == 401
+
+
+def test_organization_lifecycle_and_permissions(
+    client: TestClient, db_session: Session
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    super_email = f"sa-org.{suffix}@example.com"
+    admin_email = f"admin-org.{suffix}@example.com"
+    password = "StrongPlatformPass!2026"
+
+    _create_user(
+        db_session,
+        role=PlatformRole.SUPER_ADMIN,
+        email=super_email,
+        password=password,
+        full_name="Root Super Admin",
+    )
+    platform_admin = _create_user(
+        db_session,
+        role=PlatformRole.ADMIN,
+        email=admin_email,
+        password=password,
+        full_name="Platform Admin",
+    )
+
+    # Platform ADMIN can create and edit an organization, including initial OWNER.
+    _platform_login(client, admin_email, password)
+    create_resp = client.post(
+        "/api/v1/platform/organizations",
+        json={
+            "name": f"Acme Knowledge {suffix}",
+            "description": "Enterprise pilot tenant",
+            "contact_email": f"OPS-{suffix}@ACME.EXAMPLE.COM",
+            "domain": "ACME.EXAMPLE.COM.",
+            "initial_owner": {
+                "full_name": "Alice Org Owner",
+                "email": f"alice.{suffix}@acme.example.com",
+                "password": "AlicePassword!2026",
+            },
+        },
+    )
+    assert create_resp.status_code == 201
+    org = create_resp.json()
+    org_id = org["id"]
+    assert org["slug"] == f"acme-knowledge-{suffix}"
+    assert org["contact_email"] == f"ops-{suffix}@acme.example.com"
+    assert org["domain"] == "acme.example.com"
+    assert org["status"] == "ACTIVE"
+    assert org["member_count"] == 1
+    assert org["created_by_id"] == str(platform_admin.id)
+
+    # Duplicate slug is rejected with 409.
+    dup_resp = client.post(
+        "/api/v1/platform/organizations",
+        json={"name": "Another Acme", "slug": org["slug"]},
+    )
+    assert dup_resp.status_code == 409
+
+    # Platform ADMIN can edit metadata and clear optional fields explicitly.
+    edit_resp = client.patch(
+        f"/api/v1/platform/organizations/{org_id}",
+        json={"name": f"Acme Global {suffix}", "description": None},
+    )
+    assert edit_resp.status_code == 200
+    assert edit_resp.json()["name"] == f"Acme Global {suffix}"
+    assert edit_resp.json()["description"] is None
+    assert edit_resp.json()["domain"] == "acme.example.com"
+
+    # PATCH metadata endpoint rejects status field to prevent permission bypass.
+    bypass_resp = client.patch(
+        f"/api/v1/platform/organizations/{org_id}",
+        json={"status": "SUSPENDED"},
+    )
+    assert bypass_resp.status_code == 422
+
+    # Platform ADMIN cannot suspend/activate organizations (SUPER_ADMIN only).
+    admin_suspend = client.patch(
+        f"/api/v1/platform/organizations/{org_id}/status",
+        json={"status": "SUSPENDED", "reason": "Billing hold"},
+    )
+    assert admin_suspend.status_code == 403
+
+    # Search and filter organizations.
+    search_resp = client.get(
+        "/api/v1/platform/organizations",
+        params={"search": suffix, "status": "ACTIVE", "limit": 10, "offset": 0},
+    )
+    assert search_resp.status_code == 200
+    assert search_resp.json()["total"] == 1
+    assert search_resp.json()["items"][0]["id"] == org_id
+
+    # SUPER_ADMIN can suspend and re-activate the organization.
+    client.post("/api/v1/auth/logout")
+    _platform_login(client, super_email, password)
+
+    suspend_resp = client.patch(
+        f"/api/v1/platform/organizations/{org_id}/status",
+        json={"status": "SUSPENDED", "reason": "Compliance review"},
+    )
+    assert suspend_resp.status_code == 200
+    assert suspend_resp.json()["status"] == "SUSPENDED"
+    assert suspend_resp.json()["status_reason"] == "Compliance review"
+
+    reactivate_resp = client.patch(
+        f"/api/v1/platform/organizations/{org_id}/status",
+        json={"status": "ACTIVE"},
+    )
+    assert reactivate_resp.status_code == 200
+    assert reactivate_resp.json()["status"] == "ACTIVE"
+    assert reactivate_resp.json()["status_reason"] is None
+
+
+def test_unified_identity_roles_and_org_isolation(
+    client: TestClient, db_session: Session
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    super_email = f"sa-mem.{suffix}@example.com"
+    super_password = "SuperStrongPass!2026"
+    platform_admin_email = f"padmin.{suffix}@example.com"
+    platform_admin_pw = "PlatformAdminPass!2026"
+
+    _create_user(
+        db_session,
+        role=PlatformRole.SUPER_ADMIN,
+        email=super_email,
+        password=super_password,
+        full_name="Super Admin",
+    )
+    platform_admin = _create_user(
+        db_session,
+        role=PlatformRole.ADMIN,
+        email=platform_admin_email,
+        password=platform_admin_pw,
+        full_name="Platform Admin Member",
+    )
+    _platform_login(client, super_email, super_password)
+
+    # Create two organizations with initial OWNERs.
+    google_owner_email = f"owner-google.{suffix}@google.example.com"
+    google_owner_pw = "GoogleOwnerPass!2026"
+    google_org = client.post(
+        "/api/v1/platform/organizations",
+        json={
+            "name": f"Google {suffix}",
+            "initial_owner": {
+                "full_name": "Google Owner",
+                "email": google_owner_email,
+                "password": google_owner_pw,
+            },
+        },
+    ).json()
+
+    msft_org = client.post(
+        "/api/v1/platform/organizations",
+        json={
+            "name": f"Microsoft {suffix}",
+            "initial_owner": {
+                "full_name": "Microsoft Owner",
+                "email": f"owner-msft.{suffix}@microsoft.example.com",
+                "password": "MsftOwnerPass!2026",
+            },
+        },
+    ).json()
+
+    # Adding a brand-new user without a password returns 422.
+    no_pw_resp = client.post(
+        f"/api/v1/platform/organizations/{google_org['id']}/members",
+        json={
+            "full_name": "No Password User",
+            "email": f"nopw.{suffix}@google.example.com",
+            "role": "MEMBER",
+        },
+    )
+    assert no_pw_resp.status_code == 422
+
+    # One user with platform_role = NONE can be OWNER of Google and MEMBER of Microsoft.
+    multi_email = f"multi.{suffix}@shared.example.com"
+    multi_pw = "SharedIdentityPass!2026"
+    google_owner_resp = client.post(
+        f"/api/v1/platform/organizations/{google_org['id']}/members",
+        json={
+            "full_name": "Multi Org Person",
+            "email": multi_email,
+            "password": multi_pw,
+            "role": "OWNER",
+        },
+    )
+    assert google_owner_resp.status_code == 201
+    google_membership = google_owner_resp.json()
+    assert google_membership["user"]["platform_role"] == "NONE"
+    assert google_membership["role"] == "OWNER"
+    assert google_membership["invited_by"] is not None
+    assert "joined_at" in google_membership
+    assert "password_hash" not in google_membership["user"]
+
+    # Duplicate membership in same organization returns 409.
+    dup_member_resp = client.post(
+        f"/api/v1/platform/organizations/{google_org['id']}/members",
+        json={
+            "full_name": "Multi Org Person",
+            "email": multi_email.upper(),
+            "role": "MEMBER",
+        },
+    )
+    assert dup_member_resp.status_code == 409
+
+    # Attach the SAME unified user to Microsoft as MEMBER (no password required).
+    msft_member_resp = client.post(
+        f"/api/v1/platform/organizations/{msft_org['id']}/members",
+        json={
+            "full_name": "Multi Org Person",
+            "email": multi_email,
+            "role": "MEMBER",
+        },
+    )
+    assert msft_member_resp.status_code == 201
+    msft_membership = msft_member_resp.json()
+    assert msft_membership["user_id"] == google_membership["user_id"]
+    assert msft_membership["user"]["platform_role"] == "NONE"
+    assert msft_membership["role"] == "MEMBER"
+
+    # Exactly one record exists in unified users table for that email.
+    user_count = db_session.scalar(
+        select(func.count(User.id)).where(User.email == multi_email)
+    )
+    assert user_count == 1
+
+    # One user with platform_role = ADMIN can also be a MEMBER of Google (independent roles).
+    padmin_member_resp = client.post(
+        f"/api/v1/platform/organizations/{google_org['id']}/members",
+        json={
+            "full_name": platform_admin.full_name,
+            "email": platform_admin_email,
+            "role": "MEMBER",
+        },
+    )
+    assert padmin_member_resp.status_code == 201
+    padmin_membership = padmin_member_resp.json()
+    assert padmin_membership["user_id"] == str(platform_admin.id)
+    assert padmin_membership["user"]["platform_role"] == "ADMIN"
+    assert padmin_membership["role"] == "MEMBER"
+
+    # Platform JWT cookie cannot be used to access org endpoints.
+    assert client.get("/api/v1/org/auth/me").status_code == 401
+    assert client.get("/api/v1/org/members").status_code == 401
+
+    # Platform ADMIN can still sign into BOTH platform and org with the SAME credentials.
+    client.cookies.clear()
+    _platform_login(client, platform_admin_email, platform_admin_pw)
+    assert client.get("/api/v1/platform/organizations").status_code == 200
+    assert (
+        client.post(
+            "/api/v1/org/auth/login",
+            json={
+                "email": platform_admin_email,
+                "password": platform_admin_pw,
+                "organization_slug": google_org["slug"],
+            },
+        ).status_code
+        == 200
+    )
+    # Platform ADMIN who is only MEMBER in Google still cannot manage Google members via /org.
+    assert client.get("/api/v1/org/members").status_code == 403
+
+    # Multi-org NONE user cannot sign into platform login (403).
+    client.cookies.clear()
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": multi_email, "password": multi_pw},
+        ).status_code
+        == 403
+    )
+
+    # Multi-org user must pass organization_slug when logging in to org auth.
+    ambiguous_login = client.post(
+        "/api/v1/org/auth/login",
+        json={"email": multi_email, "password": multi_pw},
+    )
+    assert ambiguous_login.status_code == 409
+
+    # Log in as Multi Org Person in Microsoft (MEMBER role).
+    msft_login = client.post(
+        "/api/v1/org/auth/login",
+        json={
+            "email": multi_email,
+            "password": multi_pw,
+            "organization_slug": msft_org["slug"],
+        },
+    )
+    assert msft_login.status_code == 200
+    assert msft_login.json()["membership"]["role"] == "MEMBER"
+    assert "httponly" in msft_login.headers.get("set-cookie", "").lower()
+
+    # Org JWT cookie cannot access platform endpoints.
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert client.get("/api/v1/platform/organizations").status_code == 401
+    assert client.get("/api/v1/org/members").status_code == 403
+
+    # Log in as Multi Org Person in Google (OWNER role) -> can invite an org ADMIN.
+    client.post("/api/v1/org/auth/logout")
+    google_login = client.post(
+        "/api/v1/org/auth/login",
+        json={
+            "email": multi_email,
+            "password": multi_pw,
+            "organization_slug": google_org["slug"],
+        },
+    )
+    assert google_login.status_code == 200
+    assert google_login.json()["membership"]["role"] == "OWNER"
+
+    org_admin_email = f"orgadmin.{suffix}@google.example.com"
+    org_admin_pw = "GoogleOrgAdminPass!2026"
+    invite_resp = client.post(
+        "/api/v1/org/members",
+        json={
+            "full_name": "Google Org Admin",
+            "email": org_admin_email,
+            "password": org_admin_pw,
+            "role": "ADMIN",
+        },
+    )
+    assert invite_resp.status_code == 201
+    org_admin_membership = invite_resp.json()
+    assert org_admin_membership["invited_by"] == google_membership["user_id"]
+
+    # OWNER cannot demote/deactivate/remove themselves.
+    assert (
+        client.patch(
+            f"/api/v1/org/members/{google_membership['id']}",
+            json={"role": "MEMBER"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.patch(
+            f"/api/v1/org/members/{google_membership['id']}",
+            json={"is_active": False},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.delete(f"/api/v1/org/members/{google_membership['id']}").status_code
+        == 400
+    )
+
+    # OWNER of Google cannot modify or remove memberships in Microsoft.
+    assert (
+        client.patch(
+            f"/api/v1/org/members/{msft_membership['id']}",
+            json={"is_active": False},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.delete(f"/api/v1/org/members/{msft_membership['id']}").status_code == 404
+    )
+
+    # Org ADMIN cannot assign OWNER role or modify/remove an OWNER.
+    client.post("/api/v1/org/auth/logout")
+    org_admin_login = client.post(
+        "/api/v1/org/auth/login",
+        json={"email": org_admin_email, "password": org_admin_pw},
+    )
+    assert org_admin_login.status_code == 200
+    assert (
+        client.post(
+            "/api/v1/org/members",
+            json={
+                "full_name": "Escalated Owner",
+                "email": f"esc-owner.{suffix}@google.example.com",
+                "password": "EscalatedPassword!2026",
+                "role": "OWNER",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/v1/org/members/{google_membership['id']}",
+            json={"role": "MEMBER"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(f"/api/v1/org/members/{google_membership['id']}").status_code
+        == 403
+    )
+
+    # Removing a membership keeps the unified user record and other org memberships intact.
+    google_admin_cookie = client.cookies.get(get_settings().org_auth_cookie_name)
+    assert google_admin_cookie is not None
+    client.cookies.clear()
+    _platform_login(client, super_email, super_password)
+    assert (
+        client.delete(
+            f"/api/v1/platform/organizations/{google_org['id']}/members/{google_membership['id']}"
+        ).status_code
+        == 204
+    )
+    assert (
+        db_session.scalar(select(func.count(User.id)).where(User.email == multi_email))
+        == 1
+    )
+
+    # Suspending Google blocks existing Google session cookie.
+    assert (
+        client.patch(
+            f"/api/v1/platform/organizations/{google_org['id']}/status",
+            json={"status": "SUSPENDED", "reason": "Suspended for test"},
+        ).status_code
+        == 200
+    )
+    client.cookies.set(get_settings().org_auth_cookie_name, google_admin_cookie)
+    assert client.get("/api/v1/org/auth/me").status_code == 403
+
+    # Multi Org Person can still sign into active Microsoft (auto-resolved after removal from Google).
+    client.cookies.clear()
+    msft_after = client.post(
+        "/api/v1/org/auth/login",
+        json={"email": multi_email, "password": multi_pw},
+    )
+    assert msft_after.status_code == 200
+    assert msft_after.json()["organization"]["id"] == msft_org["id"]
+    assert msft_after.json()["membership"]["role"] == "MEMBER"

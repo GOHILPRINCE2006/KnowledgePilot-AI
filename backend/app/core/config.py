@@ -69,6 +69,7 @@ class Settings:
     jwt_expire_minutes: int
     environment: str
     auth_cookie_name: str
+    org_auth_cookie_name: str
     auth_cookie_secure: bool
     auth_cookie_samesite: SameSiteMode
 
@@ -88,6 +89,10 @@ def get_settings() -> Settings:
         environment=environment,
         auth_cookie_name=os.getenv("AUTH_COOKIE_NAME", "kp_access_token").strip()
         or "kp_access_token",
+        org_auth_cookie_name=os.getenv(
+            "ORG_AUTH_COOKIE_NAME", "kp_org_access_token"
+        ).strip()
+        or "kp_org_access_token",
         auth_cookie_secure=_parse_bool(
             os.getenv("AUTH_COOKIE_SECURE"), default=default_secure
         ),

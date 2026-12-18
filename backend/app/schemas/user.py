@@ -4,11 +4,11 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.security import validate_password_strength
-from app.models.platform_user import PlatformRole
+from app.models.user import PlatformRole
 
 
 class LoginRequest(BaseModel):
-    """Credentials payload for platform authentication."""
+    """Credentials payload for authentication."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -16,8 +16,8 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-class PlatformUserRead(BaseModel):
-    """Public representation of a platform user (never includes password hashes)."""
+class UserRead(BaseModel):
+    """Public representation of a unified user account (never exposes password hashes)."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -33,10 +33,10 @@ class PlatformUserRead(BaseModel):
 
 
 class AuthResponse(BaseModel):
-    """Response returned on successful authentication."""
+    """Response returned on successful platform authentication."""
 
     message: str
-    user: PlatformUserRead
+    user: UserRead
 
 
 class MessageResponse(BaseModel):
@@ -46,7 +46,7 @@ class MessageResponse(BaseModel):
 
 
 class AdminCreateRequest(BaseModel):
-    """Payload for SUPER_ADMIN to create a new ADMIN account."""
+    """Payload for SUPER_ADMIN to create a new platform ADMIN account."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -70,7 +70,7 @@ class AdminCreateRequest(BaseModel):
 
 
 class AdminStatusUpdateRequest(BaseModel):
-    """Payload for SUPER_ADMIN to activate or deactivate an ADMIN account."""
+    """Payload for SUPER_ADMIN to activate or deactivate a platform ADMIN account."""
 
     model_config = ConfigDict(extra="forbid")
 

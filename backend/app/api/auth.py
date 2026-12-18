@@ -5,14 +5,17 @@ from app.api.deps import get_current_active_user
 from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.db.session import get_db
-from app.models.platform_user import PlatformUser
-from app.schemas.platform_user import (
+from app.models.user import User
+from app.schemas.user import (
     AuthResponse,
     LoginRequest,
     MessageResponse,
-    PlatformUserRead,
+    UserRead,
 )
-from app.services.platform_admin import authenticate_platform_user
+from app.services.platform_admin import (
+    authenticate_platform_user,
+    PLATFORM_ADMIN_ROLES,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -23,7 +26,7 @@ def login(
     response: Response,
     db: Session = Depends(get_db),
 ) -> AuthResponse:
-    """Authenticate a platform administrator and set an HTTP-only JWT cookie."""
+    """Authenticate a platform administrator against the unified users table."""
     user = authenticate_platform_user(
         db,
         email=payload.email,
@@ -38,6 +41,11 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
+        )
+    if user.platform_role not in PLATFORM_ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Platform administrator privileges required",
         )
 
     settings = get_settings()
@@ -56,13 +64,13 @@ def login(
     )
     return AuthResponse(
         message="Login successful",
-        user=PlatformUserRead.model_validate(user),
+        user=UserRead.model_validate(user),
     )
 
 
 @router.post("/logout", response_model=MessageResponse)
 def logout(response: Response) -> MessageResponse:
-    """Clear the authentication cookie."""
+    """Clear the platform authentication cookie."""
     settings = get_settings()
     response.delete_cookie(
         key=settings.auth_cookie_name,
@@ -74,9 +82,9 @@ def logout(response: Response) -> MessageResponse:
     return MessageResponse(message="Logged out successfully")
 
 
-@router.get("/me", response_model=PlatformUserRead)
+@router.get("/me", response_model=UserRead)
 def read_current_user(
-    current_user: PlatformUser = Depends(get_current_active_user),
-) -> PlatformUserRead:
+    current_user: User = Depends(get_current_active_user),
+) -> UserRead:
     """Return the currently authenticated active platform user."""
-    return PlatformUserRead.model_validate(current_user)
+    return UserRead.model_validate(current_user)

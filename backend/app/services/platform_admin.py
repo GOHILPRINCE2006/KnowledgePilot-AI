@@ -5,12 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import (
-    dummy_verify_password,
-    hash_password,
-    verify_password,
-)
-from app.models.platform_user import PlatformRole, PlatformUser, normalize_email
+from app.core.security import hash_password
+from app.models.user import PlatformRole, User, normalize_email
+from app.services.auth import authenticate_user, get_user_by_email
+
+PLATFORM_ADMIN_ROLES = {PlatformRole.SUPER_ADMIN, PlatformRole.ADMIN}
 
 
 class SuperAdminAlreadyExistsError(Exception):
@@ -21,48 +20,42 @@ class EmailAlreadyExistsError(Exception):
     """Raised when an account with the given email already exists."""
 
 
-class PlatformUserNotFoundError(Exception):
-    """Raised when a platform user cannot be found."""
+class UserNotFoundError(Exception):
+    """Raised when a user cannot be found."""
 
 
 class RoleOperationForbiddenError(Exception):
     """Raised when an operation is disallowed for the target platform role."""
 
 
-def get_platform_user_by_email(db: Session, email: str) -> PlatformUser | None:
-    """Look up a platform user by normalized email."""
-    normalized = normalize_email(email)
-    stmt = select(PlatformUser).where(PlatformUser.email == normalized)
-    return db.scalar(stmt)
+def get_platform_user_by_email(db: Session, email: str) -> User | None:
+    """Look up a user record by normalized email (shared unified users lookup)."""
+    return get_user_by_email(db, email)
 
 
 def authenticate_platform_user(
     db: Session, *, email: str, password: str
-) -> PlatformUser | None:
-    """Verify email and password, returning the user when credentials match."""
-    user = get_platform_user_by_email(db, email)
-    if user is None:
-        dummy_verify_password(password)
-        return None
-    if not verify_password(password, user.password_hash):
-        return None
-    return user
+) -> User | None:
+    """Verify email and password against the unified users table."""
+    return authenticate_user(db, email=email, password=password)
 
 
-def list_platform_users(db: Session) -> list[PlatformUser]:
-    """Return all platform users ordered by creation timestamp descending."""
-    stmt = select(PlatformUser).order_by(PlatformUser.created_at.desc())
+def list_platform_users(db: Session) -> list[User]:
+    """Return platform administrator users (SUPER_ADMIN and ADMIN) ordered newest first."""
+    stmt = (
+        select(User)
+        .where(User.platform_role.in_(PLATFORM_ADMIN_ROLES))
+        .order_by(User.created_at.desc())
+    )
     return list(db.scalars(stmt).all())
 
 
 def bootstrap_super_admin(
     db: Session, *, email: str, full_name: str, password: str
-) -> PlatformUser:
+) -> User:
     """Provision the initial SUPER_ADMIN account once in a controlled bootstrap flow."""
     existing_super_admin = db.scalar(
-        select(PlatformUser).where(
-            PlatformUser.platform_role == PlatformRole.SUPER_ADMIN
-        )
+        select(User).where(User.platform_role == PlatformRole.SUPER_ADMIN)
     )
     if existing_super_admin is not None:
         raise SuperAdminAlreadyExistsError(
@@ -81,12 +74,12 @@ def bootstrap_super_admin(
         raise ValueError(f"Invalid email address: {exc}") from exc
 
     normalized = normalize_email(validated_email)
-    if get_platform_user_by_email(db, normalized) is not None:
+    if get_user_by_email(db, normalized) is not None:
         raise EmailAlreadyExistsError(
             "An account with this email already exists and cannot be promoted."
         )
 
-    user = PlatformUser(
+    user = User(
         full_name=cleaned_name,
         email=normalized,
         password_hash=hash_password(password),
@@ -114,13 +107,13 @@ def create_admin_account(
     email: str,
     password: str,
     must_change_password: bool = True,
-) -> PlatformUser:
-    """Create a restricted ADMIN account (role is fixed to PlatformRole.ADMIN)."""
+) -> User:
+    """Create a restricted platform ADMIN account (role is fixed to PlatformRole.ADMIN)."""
     normalized = normalize_email(email)
-    if get_platform_user_by_email(db, normalized) is not None:
+    if get_user_by_email(db, normalized) is not None:
         raise EmailAlreadyExistsError("An account with this email already exists.")
 
-    user = PlatformUser(
+    user = User(
         full_name=full_name.strip(),
         email=normalized,
         password_hash=hash_password(password),
@@ -143,14 +136,14 @@ def create_admin_account(
 
 def update_admin_status(
     db: Session, *, admin_id: uuid.UUID, is_active: bool
-) -> PlatformUser:
-    """Activate or deactivate an ADMIN account (never modifies SUPER_ADMIN accounts)."""
-    user = db.get(PlatformUser, admin_id)
+) -> User:
+    """Activate or deactivate a platform ADMIN account (never modifies SUPER_ADMIN or NONE)."""
+    user = db.get(User, admin_id)
     if user is None:
-        raise PlatformUserNotFoundError("Platform user not found.")
+        raise UserNotFoundError("User not found.")
     if user.platform_role != PlatformRole.ADMIN:
         raise RoleOperationForbiddenError(
-            "Only ADMIN accounts can be activated or deactivated via this operation."
+            "Only platform ADMIN accounts can be activated or deactivated via this operation."
         )
     user.is_active = is_active
     db.commit()

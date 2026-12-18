@@ -1,0 +1,295 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_org_context, OrgContext, require_org_admin
+from app.core.config import get_settings
+from app.core.security import create_org_access_token
+from app.db.session import get_db
+from app.models.organization import OrganizationRole
+from app.schemas.organization import (
+    OrgAuthResponse,
+    OrganizationMemberCreateRequest,
+    OrganizationMemberListResponse,
+    OrganizationMembershipRead,
+    OrganizationMemberUpdateRequest,
+    OrganizationRead,
+    OrgLoginRequest,
+    OrgSessionRead,
+)
+from app.schemas.user import MessageResponse, UserRead
+from app.services.organization import (
+    add_organization_member,
+    authenticate_organization_user,
+    get_organization_member_count,
+    list_organization_members,
+    MembershipAlreadyExistsError,
+    MembershipNotFoundError,
+    OrganizationAccountInactiveError,
+    OrganizationNotFoundError,
+    OrganizationRoleForbiddenError,
+    OrganizationSelectionRequiredError,
+    OrganizationSuspendedError,
+    PasswordRequiredError,
+    remove_organization_member,
+    SelfModificationForbiddenError,
+    update_organization_member,
+)
+
+router = APIRouter(prefix="/org", tags=["organization"])
+
+
+def _build_org_read(db: Session, org_context: OrgContext) -> OrganizationRead:
+    org_read = OrganizationRead.model_validate(org_context.organization)
+    org_read.member_count = get_organization_member_count(
+        db, org_context.organization.id
+    )
+    return org_read
+
+
+@router.post("/auth/login", response_model=OrgAuthResponse)
+def org_login(
+    payload: OrgLoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> OrgAuthResponse:
+    """Authenticate a unified user into an organization and set an HTTP-only org JWT cookie."""
+    try:
+        auth_result = authenticate_organization_user(
+            db,
+            email=payload.email,
+            password=payload.password,
+            organization_slug=payload.organization_slug,
+        )
+    except OrganizationAccountInactiveError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except OrganizationSuspendedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except OrganizationSelectionRequiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+
+    if auth_result is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email, password, or organization",
+        )
+
+    user, organization, membership = auth_result
+    settings = get_settings()
+    token = create_org_access_token(
+        subject=str(user.id),
+        organization_id=str(organization.id),
+        role=membership.role,
+    )
+    response.set_cookie(
+        key=settings.org_auth_cookie_name,
+        value=token,
+        httponly=True,
+        samesite=settings.auth_cookie_samesite,
+        secure=settings.auth_cookie_secure,
+        max_age=settings.jwt_expire_minutes * 60,
+        path="/",
+    )
+
+    org_read = OrganizationRead.model_validate(organization)
+    org_read.member_count = get_organization_member_count(db, organization.id)
+    return OrgAuthResponse(
+        message="Login successful",
+        user=UserRead.model_validate(user),
+        organization=org_read,
+        membership=OrganizationMembershipRead.model_validate(membership),
+    )
+
+
+@router.post("/auth/logout", response_model=MessageResponse)
+def org_logout(response: Response) -> MessageResponse:
+    """Clear the organization authentication cookie."""
+    settings = get_settings()
+    response.delete_cookie(
+        key=settings.org_auth_cookie_name,
+        path="/",
+        httponly=True,
+        samesite=settings.auth_cookie_samesite,
+        secure=settings.auth_cookie_secure,
+    )
+    return MessageResponse(message="Logged out successfully")
+
+
+@router.get("/auth/me", response_model=OrgSessionRead)
+def read_current_org_session(
+    org_context: OrgContext = Depends(get_current_org_context),
+    db: Session = Depends(get_db),
+) -> OrgSessionRead:
+    """Return the currently authenticated organization user session."""
+    return OrgSessionRead(
+        user=UserRead.model_validate(org_context.user),
+        organization=_build_org_read(db, org_context),
+        membership=OrganizationMembershipRead.model_validate(org_context.membership),
+    )
+
+
+@router.get("/members", response_model=OrganizationMemberListResponse)
+def list_own_organization_members(
+    role: OrganizationRole | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=150),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    org_context: OrgContext = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationMemberListResponse:
+    """List members belonging to the authenticated OWNER or ADMIN's organization."""
+    try:
+        memberships, total = list_organization_members(
+            db,
+            organization_id=org_context.organization.id,
+            role=role,
+            is_active=is_active,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationMemberListResponse(
+        items=[OrganizationMembershipRead.model_validate(m) for m in memberships],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/members",
+    response_model=OrganizationMembershipRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_own_organization_member(
+    payload: OrganizationMemberCreateRequest,
+    org_context: OrgContext = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationMembershipRead:
+    """Add a member to the authenticated OWNER or ADMIN's organization."""
+    try:
+        membership = add_organization_member(
+            db,
+            organization_id=org_context.organization.id,
+            full_name=payload.full_name,
+            email=payload.email,
+            password=payload.password,
+            role=payload.role,
+            must_change_password=payload.must_change_password,
+            invited_by=org_context.user.id,
+            actor_org_role=org_context.membership.role,
+        )
+    except OrganizationRoleForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except MembershipAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except PasswordRequiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationMembershipRead.model_validate(membership)
+
+
+@router.patch("/members/{membership_id}", response_model=OrganizationMembershipRead)
+def update_own_organization_member(
+    membership_id: uuid.UUID,
+    payload: OrganizationMemberUpdateRequest,
+    org_context: OrgContext = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationMembershipRead:
+    """Update a member's role or status inside the authenticated OWNER or ADMIN's organization."""
+    try:
+        membership = update_organization_member(
+            db,
+            organization_id=org_context.organization.id,
+            membership_id=membership_id,
+            role=payload.role,
+            is_active=payload.is_active,
+            actor_user_id=org_context.user.id,
+            actor_org_role=org_context.membership.role,
+        )
+    except OrganizationRoleForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except MembershipNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except SelfModificationForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationMembershipRead.model_validate(membership)
+
+
+@router.delete(
+    "/members/{membership_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+def remove_own_organization_member(
+    membership_id: uuid.UUID,
+    org_context: OrgContext = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Remove a member from the authenticated OWNER or ADMIN's organization."""
+    try:
+        remove_organization_member(
+            db,
+            organization_id=org_context.organization.id,
+            membership_id=membership_id,
+            actor_user_id=org_context.user.id,
+            actor_org_role=org_context.membership.role,
+        )
+    except OrganizationRoleForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+    except MembershipNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except SelfModificationForbiddenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

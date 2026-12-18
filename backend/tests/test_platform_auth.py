@@ -13,7 +13,7 @@ from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db, get_engine
 from app.main import app
-from app.models.platform_user import PlatformRole, PlatformUser
+from app.models.user import PlatformRole, User
 from app.services.platform_admin import (
     SuperAdminAlreadyExistsError,
     bootstrap_super_admin,
@@ -73,8 +73,8 @@ def _create_user_in_session(
     is_active: bool = True,
     is_verified: bool = True,
     must_change_password: bool = False,
-) -> PlatformUser:
-    user = PlatformUser(
+) -> User:
+    user = User(
         full_name=full_name,
         email=email,
         password_hash=hash_password(password),
@@ -105,9 +105,7 @@ def test_super_admin_bootstrap_and_duplicate_prevention(
     db_session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     existing = db_session.scalar(
-        select(PlatformUser).where(
-            PlatformUser.platform_role == PlatformRole.SUPER_ADMIN
-        )
+        select(User).where(User.platform_role == PlatformRole.SUPER_ADMIN)
     )
     if existing is not None:
         with pytest.raises(SuperAdminAlreadyExistsError):
@@ -150,7 +148,7 @@ def test_super_admin_bootstrap_and_duplicate_prevention(
     assert exit_code == 0
 
     created = db_session.scalar(
-        select(PlatformUser).where(PlatformUser.email == email.lower())
+        select(User).where(User.email == email.lower())
     )
     assert created is not None
     assert created.platform_role == PlatformRole.SUPER_ADMIN
@@ -174,9 +172,7 @@ def test_super_admin_bootstrap_and_duplicate_prevention(
 
     super_admins = list(
         db_session.scalars(
-            select(PlatformUser).where(
-                PlatformUser.platform_role == PlatformRole.SUPER_ADMIN
-            )
+            select(User).where(User.platform_role == PlatformRole.SUPER_ADMIN)
         ).all()
     )
     assert len(super_admins) == 1
@@ -300,11 +296,11 @@ def test_super_admin_admin_permissions_and_escalation_prevention(
         == 200
     )
 
-    # SUPER_ADMIN can view users and deferred endpoints return 501 (not fake data)
+    # SUPER_ADMIN can view users and organizations; activity endpoint remains deferred (501)
     users_resp = client.get("/api/v1/platform/users")
     assert users_resp.status_code == 200
     assert all("password_hash" not in item for item in users_resp.json())
-    assert client.get("/api/v1/platform/organizations").status_code == 501
+    assert client.get("/api/v1/platform/organizations").status_code == 200
     assert client.get("/api/v1/platform/activity").status_code == 501
 
     # SUPER_ADMIN cannot specify platform_role=SUPER_ADMIN when creating ADMIN
@@ -370,7 +366,7 @@ def test_super_admin_admin_permissions_and_escalation_prevention(
 
     # ADMIN can access permitted platform endpoints
     assert client.get("/api/v1/platform/users").status_code == 200
-    assert client.get("/api/v1/platform/organizations").status_code == 501
+    assert client.get("/api/v1/platform/organizations").status_code == 200
     assert client.get("/api/v1/platform/activity").status_code == 501
 
     # ADMIN cannot create another ADMIN or promote anyone to SUPER_ADMIN
@@ -434,6 +430,53 @@ def test_super_admin_admin_permissions_and_escalation_prevention(
         ).status_code
         == 403
     )
+
+
+def test_platform_role_none_blocked_from_platform_login_and_users_list(
+    client: TestClient, db_session: Session
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    super_email = f"sa-none.{suffix}@example.com"
+    super_pw = "SuperStrongPass!2026"
+    none_email = f"member-only.{suffix}@example.com"
+    none_pw = "MemberStrongPass!2026"
+
+    _create_user_in_session(
+        db_session,
+        role=PlatformRole.SUPER_ADMIN,
+        email=super_email,
+        full_name="Super Admin",
+        password=super_pw,
+    )
+    _create_user_in_session(
+        db_session,
+        role=PlatformRole.NONE,
+        email=none_email,
+        full_name="Org Only User",
+        password=none_pw,
+    )
+
+    # platform_role = NONE cannot sign in to platform admin authentication.
+    login_resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": none_email, "password": none_pw},
+    )
+    assert login_resp.status_code == 403
+    assert get_settings().auth_cookie_name not in client.cookies
+
+    # Platform users list only returns SUPER_ADMIN and ADMIN accounts.
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": super_email, "password": super_pw},
+        ).status_code
+        == 200
+    )
+    users_resp = client.get("/api/v1/platform/users")
+    assert users_resp.status_code == 200
+    emails = {item["email"] for item in users_resp.json()}
+    assert super_email in emails
+    assert none_email not in emails
 
 
 def test_health_endpoint_remains_functional(client: TestClient) -> None:
