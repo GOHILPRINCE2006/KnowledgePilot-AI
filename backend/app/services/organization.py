@@ -13,6 +13,7 @@ from app.models.organization import (
     normalize_domain,
     normalize_slug,
 )
+from app.models.organization_settings import OrganizationSettings
 from app.models.user import PlatformRole, User, normalize_email
 from app.services.auth import authenticate_user, get_user_by_email
 
@@ -238,6 +239,12 @@ def create_organization(
 
     try:
         db.flush()
+        db.add(
+            OrganizationSettings(
+                organization_id=organization.id,
+                display_name=organization.name,
+            )
+        )
         member_count = 0
         if initial_owner is not None:
             raw_password = initial_owner.get("password")

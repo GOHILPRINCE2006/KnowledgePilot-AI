@@ -2,6 +2,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 import sqlalchemy as sa
 from sqlalchemy import (
@@ -19,6 +20,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db.base import Base
 from app.models.user import User, normalize_email
+
+if TYPE_CHECKING:
+    from app.models.organization_settings import OrganizationSettings
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9]+")
 
@@ -117,6 +121,11 @@ class Organization(Base):
 
     memberships: Mapped[list["OrganizationMembership"]] = relationship(
         back_populates="organization",
+        cascade="all, delete-orphan",
+    )
+    settings: Mapped["OrganizationSettings | None"] = relationship(
+        back_populates="organization",
+        uselist=False,
         cascade="all, delete-orphan",
     )
 

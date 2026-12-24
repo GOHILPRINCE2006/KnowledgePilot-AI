@@ -18,6 +18,10 @@ from app.schemas.organization import (
     OrganizationStatusUpdateRequest,
     OrganizationUpdateRequest,
 )
+from app.schemas.organization_settings import (
+    OrganizationSettingsRead,
+    OrganizationSettingsUpdateRequest,
+)
 from app.schemas.user import (
     AdminCreateRequest,
     AdminStatusUpdateRequest,
@@ -40,6 +44,10 @@ from app.services.organization import (
     update_organization,
     update_organization_member,
     update_organization_status,
+)
+from app.services.organization_settings import (
+    get_or_create_organization_settings,
+    update_organization_settings,
 )
 from app.services.platform_admin import (
     create_admin_account,
@@ -269,6 +277,54 @@ def set_platform_organization_status(
         ) from exc
 
     return _to_organization_read(organization, member_count)
+
+
+@router.get(
+    "/organizations/{org_id}/settings",
+    response_model=OrganizationSettingsRead,
+)
+def get_platform_organization_settings(
+    org_id: uuid.UUID,
+    _current_admin: User = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationSettingsRead:
+    """Retrieve profile and policy settings for any organization (SUPER_ADMIN and ADMIN)."""
+    try:
+        settings = get_or_create_organization_settings(db, org_id)
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationSettingsRead.model_validate(settings)
+
+
+@router.patch(
+    "/organizations/{org_id}/settings",
+    response_model=OrganizationSettingsRead,
+)
+def edit_platform_organization_settings(
+    org_id: uuid.UUID,
+    payload: OrganizationSettingsUpdateRequest,
+    _current_admin: User = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationSettingsRead:
+    """Update profile and policy settings for any organization (SUPER_ADMIN and ADMIN)."""
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        settings = update_organization_settings(
+            db,
+            organization_id=org_id,
+            updates=updates,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationSettingsRead.model_validate(settings)
 
 
 @router.get(

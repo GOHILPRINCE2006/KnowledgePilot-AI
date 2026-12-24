@@ -24,6 +24,11 @@ from app.services.organization import (
     update_organization_member,
     update_organization_status,
 )
+from app.services.organization_settings import (
+    build_default_organization_settings,
+    get_or_create_organization_settings,
+    update_organization_settings,
+)
 from app.services.platform_admin import (
     authenticate_platform_user,
     bootstrap_super_admin,
@@ -57,8 +62,10 @@ __all__ = [
     "authenticate_platform_user",
     "authenticate_user",
     "bootstrap_super_admin",
+    "build_default_organization_settings",
     "create_admin_account",
     "create_organization",
+    "get_or_create_organization_settings",
     "get_organization_by_id",
     "get_organization_by_slug",
     "get_organization_member_count",
@@ -70,5 +77,6 @@ __all__ = [
     "update_admin_status",
     "update_organization",
     "update_organization_member",
+    "update_organization_settings",
     "update_organization_status",
 ]

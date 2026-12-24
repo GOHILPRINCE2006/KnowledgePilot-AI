@@ -18,6 +18,10 @@ from app.schemas.organization import (
     OrgLoginRequest,
     OrgSessionRead,
 )
+from app.schemas.organization_settings import (
+    OrganizationSettingsRead,
+    OrganizationSettingsUpdateRequest,
+)
 from app.schemas.user import MessageResponse, UserRead
 from app.services.organization import (
     add_organization_member,
@@ -35,6 +39,11 @@ from app.services.organization import (
     remove_organization_member,
     SelfModificationForbiddenError,
     update_organization_member,
+)
+
+from app.services.organization_settings import (
+    get_or_create_organization_settings,
+    update_organization_settings,
 )
 
 router = APIRouter(prefix="/org", tags=["organization"])
@@ -136,6 +145,48 @@ def read_current_org_session(
         organization=_build_org_read(db, org_context),
         membership=OrganizationMembershipRead.model_validate(org_context.membership),
     )
+
+
+@router.get("/settings", response_model=OrganizationSettingsRead)
+def get_own_organization_settings(
+    org_context: OrgContext = Depends(get_current_org_context),
+    db: Session = Depends(get_db),
+) -> OrganizationSettingsRead:
+    """Retrieve settings for the authenticated user's organization (read-only for MEMBER)."""
+    try:
+        settings = get_or_create_organization_settings(
+            db, org_context.organization.id
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationSettingsRead.model_validate(settings)
+
+
+@router.patch("/settings", response_model=OrganizationSettingsRead)
+def edit_own_organization_settings(
+    payload: OrganizationSettingsUpdateRequest,
+    org_context: OrgContext = Depends(require_org_admin),
+    db: Session = Depends(get_db),
+) -> OrganizationSettingsRead:
+    """Update settings for the authenticated OWNER or ADMIN's organization."""
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        settings = update_organization_settings(
+            db,
+            organization_id=org_context.organization.id,
+            updates=updates,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return OrganizationSettingsRead.model_validate(settings)
 
 
 @router.get("/members", response_model=OrganizationMemberListResponse)

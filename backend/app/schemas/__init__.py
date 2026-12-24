@@ -13,6 +13,10 @@ from app.schemas.organization import (
     OrgLoginRequest,
     OrgSessionRead,
 )
+from app.schemas.organization_settings import (
+    OrganizationSettingsRead,
+    OrganizationSettingsUpdateRequest,
+)
 from app.schemas.user import (
     AdminCreateRequest,
     AdminStatusUpdateRequest,
@@ -39,6 +43,8 @@ __all__ = [
     "OrganizationMemberUpdateRequest",
     "OrganizationMembershipRead",
     "OrganizationRead",
+    "OrganizationSettingsRead",
+    "OrganizationSettingsUpdateRequest",
     "OrganizationStatusUpdateRequest",
     "OrganizationUpdateRequest",
     "UserRead",
