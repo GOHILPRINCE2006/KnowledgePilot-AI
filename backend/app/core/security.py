@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -139,3 +142,22 @@ def decode_org_access_token(token: str) -> dict[str, Any]:
     if payload.get("type") != "org_access":
         raise InvalidTokenError("Invalid token type.")
     return payload
+
+
+def hash_invitation_token(token: str) -> str:
+    """Return the SHA-256 hex digest for an invitation token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def generate_invitation_token() -> tuple[str, str]:
+    """Generate a cryptographically secure invitation token and its SHA-256 hash."""
+    plaintext_token = secrets.token_urlsafe(32)
+    return plaintext_token, hash_invitation_token(plaintext_token)
+
+
+def verify_invitation_token(token: str, token_hash: str) -> bool:
+    """Verify a plaintext invitation token against its stored hash in constant time."""
+    if not token or not token_hash:
+        return False
+    computed = hash_invitation_token(token)
+    return hmac.compare_digest(computed, token_hash)

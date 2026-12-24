@@ -6,7 +6,9 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_platform_admin, require_super_admin
 from app.db.session import get_db
 from app.models.organization import OrganizationRole, OrganizationStatus
+from app.models.organization_invitation import InvitationStatus
 from app.models.user import User
+from app.schemas.invitation import InvitationListResponse, InvitationRead
 from app.schemas.organization import (
     OrganizationCreateRequest,
     OrganizationListResponse,
@@ -45,6 +47,7 @@ from app.services.organization import (
     update_organization_member,
     update_organization_status,
 )
+from app.services.invitation import list_organization_invitations
 from app.services.organization_settings import (
     get_or_create_organization_settings,
     update_organization_settings,
@@ -462,6 +465,43 @@ def delete_platform_organization_member(
         ) from exc
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/organizations/{org_id}/invitations",
+    response_model=InvitationListResponse,
+)
+def get_platform_organization_invitations(
+    org_id: uuid.UUID,
+    status_filter: InvitationStatus | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=150),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    _current_admin: User = Depends(require_platform_admin),
+    db: Session = Depends(get_db),
+) -> InvitationListResponse:
+    """List email invitations for any organization (SUPER_ADMIN and ADMIN)."""
+    try:
+        invitations, total = list_organization_invitations(
+            db,
+            organization_id=org_id,
+            status_filter=status_filter,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+
+    return InvitationListResponse(
+        items=[InvitationRead.model_validate(inv) for inv in invitations],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/activity")

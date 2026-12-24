@@ -72,6 +72,17 @@ class Settings:
     org_auth_cookie_name: str
     auth_cookie_secure: bool
     auth_cookie_samesite: SameSiteMode
+    frontend_base_url: str
+    invitation_expire_hours: int
+    email_provider: str
+    smtp_host: str
+    smtp_port: int
+    smtp_username: str
+    smtp_password: str = field(repr=False)
+    smtp_from_email: str
+    smtp_from_name: str
+    smtp_use_tls: bool
+    smtp_use_ssl: bool
 
 
 @lru_cache(maxsize=1)
@@ -99,4 +110,28 @@ def get_settings() -> Settings:
         auth_cookie_samesite=_parse_samesite(
             os.getenv("AUTH_COOKIE_SAMESITE"), default="lax"
         ),
+        frontend_base_url=(
+            os.getenv("FRONTEND_BASE_URL", "http://localhost:5173").strip().rstrip("/")
+            or "http://localhost:5173"
+        ),
+        invitation_expire_hours=_parse_int(
+            os.getenv("INVITATION_EXPIRE_HOURS"), default=72
+        ),
+        email_provider=(
+            os.getenv("EMAIL_PROVIDER", "smtp").strip().lower() or "smtp"
+        ),
+        smtp_host=os.getenv("SMTP_HOST", "").strip(),
+        smtp_port=_parse_int(os.getenv("SMTP_PORT"), default=587),
+        smtp_username=os.getenv("SMTP_USERNAME", "").strip(),
+        smtp_password=os.getenv("SMTP_PASSWORD", ""),
+        smtp_from_email=(
+            os.getenv("SMTP_FROM_EMAIL", "noreply@knowledgepilot.ai").strip()
+            or "noreply@knowledgepilot.ai"
+        ),
+        smtp_from_name=(
+            os.getenv("SMTP_FROM_NAME", "KnowledgePilot AI").strip()
+            or "KnowledgePilot AI"
+        ),
+        smtp_use_tls=_parse_bool(os.getenv("SMTP_USE_TLS"), default=True),
+        smtp_use_ssl=_parse_bool(os.getenv("SMTP_USE_SSL"), default=False),
     )
