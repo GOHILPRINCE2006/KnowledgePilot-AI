@@ -1,3 +1,5 @@
+import { apiRequest } from '../api'
+
 export type Context = 'org' | 'platform'
 export type Credentials = { email: string; password: string; organization_slug?: string }
 
@@ -7,7 +9,7 @@ export type Session =
   | { context: 'platform'; user: User }
   | { context: 'org'; user: User; organization: string }
 
-const endpoints = { platform: '/api/v1/auth', org: '/api/v1/org/auth' }
+const endpoints = { platform: '/auth', org: '/org/auth' }
 
 export class AuthError extends Error {
   readonly status: number
@@ -20,14 +22,10 @@ export class AuthError extends Error {
 type Action = 'login' | 'me' | 'logout'
 
 async function request(context: Context, action: Action, options: RequestInit = {}) {
-  const timeout = AbortSignal.timeout(15000)
-  const response = await fetch(endpoints[context] + '/' + action, {
+  const response = await apiRequest(endpoints[context] + '/' + action, {
+    ...options,
     credentials: 'include',
     method: action === 'me' ? 'GET' : 'POST',
-    cache: 'no-store',
-    redirect: 'error',
-    ...options,
-    signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   })
   if (response.ok) return response
 

@@ -1,0 +1,80 @@
+@reference "../index.css";
+
+@layer components {
+  .registration-bar { @apply border-b border-line bg-surface; }
+  .registration-bar > div, .registration {
+    @apply mx-auto w-full max-w-[78rem] px-4 sm:px-8 lg:px-12;
+  }
+  .registration-bar > div { @apply flex min-h-18 items-center justify-between gap-2; }
+  .registration-bar .brand { @apply px-0 text-xl; }
+  .registration {
+    @apply grid grid-cols-1 items-start gap-6 pt-8 pb-14;
+  }
+  .registration-intro h1 { @apply text-[clamp(1.875rem,4vw,2.75rem)] leading-[1.12] font-bold; }
+  .registration-intro > p { @apply mt-4 text-base leading-relaxed text-slate-600; }
+  .registration-intro .compact-review { @apply mt-2 text-sm text-muted; }
+  .registration-intro img, .registration-intro ol { display: none; }
+
+  .registration-form { @apply min-w-0 p-5 sm:p-8; }
+  .registration-form fieldset { min-width: 0; }
+  .registration-form fieldset + fieldset { @apply mt-7; }
+  .registration-form fieldset + fieldset legend { @apply border-t border-line pt-6; }
+  .registration-form legend { @apply flex w-full flex-wrap items-center justify-between gap-2; }
+  .registration-heading { @apply inline-flex items-center gap-2.5 text-xl font-semibold tracking-tight; }
+  .registration-heading svg { @apply size-6 text-primary; }
+  .required-note { @apply text-[.8125rem] text-muted; }
+  .required-note span, .registration-fields label span { @apply text-red-600; }
+  .registration-fields { @apply mt-5 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2; }
+  .registration-fields > div { min-width: 0; }
+  .registration-fields label { @apply mb-1.5 block font-medium; }
+  .registration-fields small { @apply float-right text-xs leading-5 font-normal text-muted tabular-nums; }
+  .registration-fields :is(input, textarea) {
+    @apply block min-h-11 w-full rounded-control border border-slate-300 bg-surface px-3.5 py-2.5 text-base text-ink shadow-panel outline-none sm:text-sm;
+    @apply placeholder:text-slate-500 hover:border-slate-400 focus:border-primary focus:ring-3 focus:ring-blue-100 disabled:bg-canvas;
+    scroll-margin-block: 5rem;
+  }
+  .registration-fields textarea { @apply resize-y; }
+  .registration-fields [aria-invalid="true"] { @apply border-red-500 focus:border-red-600 focus:ring-red-100; }
+  .registration-receipt { @apply col-span-full mx-auto mt-[5vh] w-full max-w-xl px-5 py-9 text-center sm:p-12; }
+
+  @media (width >= 60rem) {
+    .registration {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3.35fr);
+      gap: clamp(2rem, 4vw, 4rem);
+      padding-top: clamp(2rem, 4vw, 3.5rem);
+    }
+    .registration-intro {
+      @apply relative isolate self-stretch overflow-hidden rounded-panel border border-[#dae6fc] bg-[#f1f6ff];
+      --art-height: clamp(18rem, 31vw, 25rem);
+      padding: clamp(1.5rem, 2.7vw, 2.5rem);
+      padding-bottom: var(--art-height);
+    }
+    .registration-intro .compact-review { display: none; }
+    .registration-intro ol { @apply mt-9 grid gap-6; }
+    .registration-intro li { @apply relative flex items-start gap-3.5; }
+    .registration-intro li h2 { @apply text-base leading-5 tracking-tight; }
+    .registration-intro li:not(:last-child)::before {
+      content: "";
+      @apply absolute top-10 -bottom-5 left-5 border-l border-dashed border-blue-300;
+    }
+    .registration-intro li > span {
+      @apply grid size-10 shrink-0 place-items-center rounded-xl border border-blue-100 bg-white text-primary shadow-panel;
+    }
+    .registration-intro li p { @apply mt-1 leading-relaxed text-slate-600; }
+    .registration-intro img {
+      @apply absolute inset-x-0 bottom-0 -z-10 block w-full object-cover;
+      height: var(--art-height);
+      object-position: center 38%;
+      mask-image: linear-gradient(transparent, black 21%);
+    }
+  }
+  @media (width < 32rem) {
+    .registration-bar .brand { @apply gap-1.5 text-base; }
+    .registration-bar .brand svg { @apply size-7; }
+    .registration-bar > div { @apply min-h-16; }
+    .registration-heading { @apply gap-2 text-lg; }
+    .registration-heading svg { @apply size-5; }
+    .registration-form { @apply px-4; }
+    .registration-fields small { @apply text-[.6875rem]; }
+  }
+}

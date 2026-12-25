@@ -113,6 +113,11 @@ export function Login({ context, initialMessage, onSuccess }: {
           {!busy && <Icon name="arrow" size={18} />}
         </button>
       </form>
+      {!platform && (
+        <p className="mt-4 text-center text-muted">
+          New to KnowledgePilot AI? <a className="text-link" href="/company/register">Register your company</a>
+        </p>
+      )}
       <div className="auth-switch">
         <span>{platform ? 'Workspace member?' : 'Platform administrator?'}</span>
         <a href={platform ? '/org/login' : '/platform/login'} className="text-link">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AuthError, getSession, logout, type Context, type Session } from './auth/api'
 import { Login, PlatformHome } from './auth/Login'
 import { Workspace } from './workspace/Workspace'
+import { Registration } from './registration/Registration'
 
 // Cross-context links load a fresh document. Only the current context is restored.
 const context: Context = location.pathname.split('/')[1] === 'platform' ? 'platform' : 'org'
@@ -14,6 +15,11 @@ function enterWorkspace() {
 }
 
 export function App() {
+  if (location.pathname.replace(/\/$/, '') === '/company/register') return <Registration />
+  return <SessionApp />
+}
+
+function SessionApp() {
   const [session, setSession] = useState<Session | null>()
   const [message, setMessage] = useState('')
   const [signingOut, setSigningOut] = useState(false)
