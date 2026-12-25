@@ -99,7 +99,7 @@ def _expire_stale_pending_invitations(
     db.execute(stmt)
 
 
-def _validate_new_user_password_policy(
+def validate_new_user_password_policy(
     password: str, settings: OrganizationSettings
 ) -> None:
     if not password or not password.strip():
@@ -501,7 +501,7 @@ def accept_invitation(
                     organization_id=organization.id,
                     display_name=organization.name,
                 )
-            _validate_new_user_password_policy(password, org_settings)
+            validate_new_user_password_policy(password, org_settings)
 
             user = User(
                 full_name=full_name.strip(),

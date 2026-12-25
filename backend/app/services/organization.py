@@ -13,7 +13,6 @@ from app.models.organization import (
     normalize_domain,
     normalize_slug,
 )
-from app.models.organization_settings import OrganizationSettings
 from app.models.user import PlatformRole, User, normalize_email
 from app.services.auth import authenticate_user, get_user_by_email
 
@@ -217,8 +216,11 @@ def create_organization(
     domain: str | None = None,
     created_by_id: uuid.UUID | None = None,
     initial_owner: dict[str, object] | None = None,
+    commit: bool = True,
 ) -> tuple[Organization, int]:
-    """Create a new ACTIVE organization and optionally its initial OWNER."""
+    """Create an ACTIVE organization. With commit=False the caller owns the transaction."""
+    from app.services.organization_settings import build_default_organization_settings
+
     resolved_slug = _resolve_slug(name, slug)
     if get_organization_by_slug(db, resolved_slug) is not None:
         raise OrganizationSlugAlreadyExistsError(
@@ -239,12 +241,7 @@ def create_organization(
 
     try:
         db.flush()
-        db.add(
-            OrganizationSettings(
-                organization_id=organization.id,
-                display_name=organization.name,
-            )
-        )
+        organization.settings = build_default_organization_settings(organization)
         member_count = 0
         if initial_owner is not None:
             raw_password = initial_owner.get("password")
@@ -261,6 +258,9 @@ def create_organization(
                 invited_by=created_by_id,
             )
             member_count = 1
+        if not commit:
+            db.flush()
+            return organization, member_count
         db.commit()
     except IntegrityError as exc:
         db.rollback()

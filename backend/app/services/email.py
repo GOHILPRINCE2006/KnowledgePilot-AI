@@ -1,6 +1,7 @@
 import html
 import logging
 import smtplib
+import ssl
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage as MimeEmailMessage
@@ -61,6 +62,7 @@ class SMTPEmailSender:
                     self._settings.smtp_host,
                     self._settings.smtp_port,
                     timeout=15,
+                    context=ssl.create_default_context(),
                 ) as server:
                     self._authenticate_and_send(server, mime)
             else:
@@ -71,11 +73,13 @@ class SMTPEmailSender:
                 ) as server:
                     server.ehlo()
                     if self._settings.smtp_use_tls:
-                        server.starttls()
+                        server.starttls(context=ssl.create_default_context())
                         server.ehlo()
                     self._authenticate_and_send(server, mime)
-        except (smtplib.SMTPException, OSError) as exc:
-            raise EmailDeliveryError(f"SMTP delivery failed: {exc}") from exc
+        except smtplib.SMTPAuthenticationError:
+            raise EmailDeliveryError("SMTP authentication failed.") from None
+        except (smtplib.SMTPException, OSError):
+            raise EmailDeliveryError("SMTP delivery failed.") from None
 
     def _authenticate_and_send(
         self, server: smtplib.SMTP, mime: MimeEmailMessage
@@ -176,6 +180,33 @@ def render_organization_invitation_email(
         subject=subject,
         text_body=text_body,
         html_body=html_body,
+    )
+
+
+def render_owner_activation_email(
+    *, email: str, organization: str, token: str, expires_at: datetime, requires_password: bool
+) -> EmailMessage:
+    # A fragment keeps the bearer secret out of HTTP request paths and access logs.
+    link = f"{get_settings().frontend_base_url}/activate-owner#token={quote(token, safe='')}"
+    action = (
+        "Set your password and activate your workspace."
+        if requires_password else "Activate your owner membership using your existing account."
+    )
+    expiry = expires_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return EmailMessage(
+        to_email=email,
+        subject="Activate your KnowledgePilot AI workspace",
+        text_body=(
+            f"Your application for {organization} was approved. {action}\n\n"
+            f"{link}\n\nThis single-use link expires at {expiry}. "
+            "If you did not request this workspace, ignore this email."
+        ),
+        html_body=(
+            f"<p>Your application for <strong>{html.escape(organization)}</strong> was approved. {action}</p>"
+            f'<p><a href="{html.escape(link, quote=True)}">Activate workspace</a></p>'
+            f"<p>This single-use link expires at {expiry}. "
+            "If you did not request this workspace, ignore this email.</p>"
+        ),
     )
 
 
