@@ -1,0 +1,62 @@
+@reference "../index.css";
+
+@layer components {
+  .auth-layout {
+    @apply grid min-h-dvh w-full max-w-none gap-0 bg-surface p-0;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .auth-layout .brand {
+    @apply relative isolate h-auto px-6 py-7 text-xl sm:px-12 sm:py-10;
+  }
+  .auth-layout .brand img { @apply absolute right-0 bottom-0 -z-10 hidden h-full; }
+  .auth-content {
+    @apply mx-auto w-full max-w-[29rem] self-center px-6 pt-6 pb-16 sm:pb-28;
+  }
+  .auth-content h1 {
+    @apply text-[clamp(1.875rem,3vw,2.5rem)] font-bold leading-tight;
+  }
+  .auth-context {
+    @apply mb-5 flex items-center gap-2 font-semibold text-primary;
+  }
+  .auth-content label { @apply mb-2 block font-semibold; }
+  .auth-field {
+    @apply flex h-12 items-center gap-3 rounded-control border border-slate-300 bg-surface pl-3.5 text-muted shadow-panel;
+    @apply hover:border-slate-400 focus-within:border-primary focus-within:ring-3 focus-within:ring-blue-100;
+  }
+  .auth-field input {
+    @apply h-full min-w-0 flex-1 rounded-control pr-2 text-base text-ink outline-none placeholder:text-slate-500 sm:text-[.9375rem];
+  }
+  .auth-error, .session-alert {
+    @apply rounded-control border border-red-200 bg-red-50 px-4 py-3 text-red-800;
+  }
+  .session-alert { @apply fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md text-center shadow-md; }
+  .account-menu {
+    @apply fixed top-[calc(var(--bar-height)-.25rem)] right-[var(--gutter)] bottom-auto left-auto m-0 w-64 max-w-[90vw] p-4 wrap-anywhere text-ink shadow-lg;
+  }
+  .auth-switch {
+    @apply mt-8 flex flex-wrap items-center justify-center gap-x-1.5 border-t border-line pt-5 text-muted;
+  }
+  .auth-art {
+    @apply hidden;
+    @apply relative overflow-hidden bg-[#dfedff];
+  }
+  .auth-art img { @apply absolute inset-0 size-full object-cover; }
+  @media (width >= 56rem) {
+    .auth-layout { grid-template-columns: minmax(30rem, 1fr) 1fr; padding: 1rem; }
+    .auth-art { @apply col-start-2 row-span-2 row-start-1 block rounded-3xl; }
+    .auth-layout .brand { @apply px-[3vw] py-6; }
+  }
+  @media (width < 56rem) {
+    .auth-layout .brand {
+      background: #f3f7ff;
+      min-height: clamp(7rem, 18vw, 10rem);
+    }
+    .auth-layout .brand img { display: block; }
+    .auth-content { @apply pt-10; }
+  }
+  @media (width < 32rem) {
+    .auth-layout .brand { @apply items-start text-lg; }
+    .auth-layout .brand img { height: 58%; }
+  }
+}

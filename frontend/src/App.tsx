@@ -1,15 +1,104 @@
+import { useEffect, useState } from 'react'
+import { AuthError, getSession, logout, type Context, type Session } from './auth/api'
+import { Login, PlatformHome } from './auth/Login'
+import { Workspace } from './workspace/Workspace'
+
+// Cross-context links load a fresh document. Only the current context is restored.
+const context: Context = location.pathname.split('/')[1] === 'platform' ? 'platform' : 'org'
+const loginPath = '/' + context + '/login'
+const home = context === 'platform' ? '/platform' : '/org/overview'
+
+function enterWorkspace() {
+  const path = location.pathname.replace(/\/$/, '')
+  if (path === loginPath || !path || path === '/org') history.replaceState(null, '', home)
+}
+
 export function App() {
+  const [session, setSession] = useState<Session | null>()
+  const [message, setMessage] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+  const signedIn = Boolean(session)
+  const signedOut = session === null
+
+  useEffect(() => {
+    if (signingOut || signedOut) return
+    const controller = new AbortController()
+    let checking = false
+    async function restore() {
+      if (checking || (signedIn && document.hidden)) return
+      checking = true
+      try {
+        const current = await getSession(context, controller.signal)
+        if (controller.signal.aborted) return
+        enterWorkspace()
+        setSession(current)
+        setMessage('')
+      } catch (error) {
+        if (controller.signal.aborted) return
+        const denied = error instanceof AuthError && [401, 403].includes(error.status)
+        if (denied || !signedIn) {
+          history.replaceState(null, '', loginPath)
+          setSession(null)
+        }
+        setMessage(denied
+          ? error.status === 401 && !signedIn ? '' : error.message
+          : 'Unable to check your session. Check your connection and try again.')
+      } finally {
+        checking = false
+      }
+    }
+    if (!signedIn) void restore()
+    const timer = signedIn ? window.setInterval(restore, 60000) : undefined
+    document.addEventListener('visibilitychange', restore)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', restore)
+    }
+  }, [signedIn, signingOut, signedOut])
+
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) location.reload()
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
+  async function signOut() {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await logout(context)
+      location.replace(loginPath)
+    } catch {
+      setMessage('Could not sign out. Check your connection and try again.')
+      setSigningOut(false)
+    }
+  }
+
+  if (session === undefined) {
+    return <main className="grid min-h-dvh place-items-center text-muted"><p role="status">Checking your session…</p></main>
+  }
+  if (!session) {
+    return <Login context={context} initialMessage={message} onSuccess={current => {
+      enterWorkspace()
+      setMessage('')
+      setSession(current)
+    }} />
+  }
+  const signOutButton = (
+    <button className="button w-full disabled:opacity-60" disabled={signingOut} onClick={signOut}>
+      {signingOut ? 'Signing out…' : 'Sign out'}
+    </button>
+  )
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-6 text-slate-100">
-      <div className="max-w-2xl text-center">
-        <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
-          KnowledgePilot AI
-        </h1>
-        <p className="mt-4 text-lg text-slate-300">
-          Agentic Enterprise Knowledge Intelligence Platform
-        </p>
-      </div>
-    </main>
+    <>
+      {message && <p className="session-alert" role="alert">{message}</p>}
+      {session.context === 'org'
+        ? <Workspace session={session} signOutButton={signOutButton} />
+        : <PlatformHome email={session.user.email} signOutButton={signOutButton} />}
+    </>
   )
 }
 

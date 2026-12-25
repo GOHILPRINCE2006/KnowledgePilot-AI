@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 216" fill="none">
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#f3f7ff"/>
+      <stop offset="1" stop-color="#dceaff"/>
+    </linearGradient>
+    <linearGradient id="haze">
+      <stop stop-color="#f3f7ff"/>
+      <stop offset=".52" stop-color="#f3f7ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wing" x2=".8" y2="1">
+      <stop stop-color="#8fbdff"/>
+      <stop offset="1" stop-color="#3774f6"/>
+    </linearGradient>
+    <linearGradient id="fold" x2=".4" y2="1">
+      <stop stop-color="#578eff"/>
+      <stop offset="1" stop-color="#1b4dda"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h600v216H0z"/>
+  <circle cx="460" cy="115" r="83" fill="white" opacity=".45"/>
+  <g fill="#fff" opacity=".77">
+    <path d="M85 82q5-5 16-5c6-12 22-15 32-9 12-23 46-24 57 3 16-4 28 4 32 11Z"/>
+    <path d="M500 65q6-8 19-7c4-11 15-13 24-9 8-19 37-18 44 4 8-2 15 2 19 12Z"/>
+    <path d="M218 108q6-5 14-4 12-21 30-4 11-1 17 8Z"/>
+  </g>
+  <path fill="#cbdeff" d="m0 160 141-31 50 12 47-16 26 6 38-14 39 14 24-5 31 8 29-11 20 6 42-32 10 4 22-15 41 25 40-16v121H0Z"/>
+  <path fill="#b4cefe" d="m0 184 146-36 61 19 63-19 37 9 43-13 25 7 33-11 21 4 83-46 11 3 35-21 42 18v118H0Z"/>
+  <path fill="#99bbfa" d="m600 95-36 15-14-3-55 30-17 2-62 29-65 18 249 30Z"/>
+  <path fill="#dbe9ff" d="m600 95-36 15 11 2-26 19 36-14 15-2ZM558 80l-35 21-11-3-83 46 62-23 13-9 15 1Z"/>
+  <path fill="#a3c2fc" d="m0 203 152-36 21 5 66-12 78 17 45-6 71 15 167 16v14H0Z"/>
+  <path fill="#80aaf7" d="m600 128-24 8-23 1-55 24-34 4-76 25-90 13-42 13h344Z"/>
+  <path fill="#588cf0" d="m600 164-58 9-20 7-30 3-52 17-54 16h214Z"/>
+  <path fill="#4177e7" d="m600 187-37 9-47 5-56 15h140Z"/>
+  <path fill="url(#haze)" d="M0 0h600v216H0z"/>
+  <path d="M75 181c82-6 152-52 137-79-13-24-56 10-21 34 34 23 107-1 155-39"
+    stroke="#6899f7" stroke-width="2" stroke-linecap="round" stroke-dasharray="5 7"/>
+  <g stroke-linejoin="round">
+    <path fill="#214bbc" d="m349 84 12 49 91-105Z"/>
+    <path fill="#7cabff" d="m361 133 13-40 78-65Z"/>
+    <path fill="url(#wing)" d="m301 68 151-40-103 56Z"/>
+    <path fill="url(#fold)" d="m374 93 78-65-38 95Z"/>
+    <path fill="#c1dbff" d="m349 84 103-56-100 59Z"/>
+  </g>
+</svg>

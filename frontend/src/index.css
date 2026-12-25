@@ -1,1 +1,155 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --color-canvas: #f8f9fc;
+  --color-surface: #fff;
+  --color-ink: #17223a;
+  --color-muted: #606e85;
+  --color-line: #e1e6ef;
+  --color-primary: #245ce1;
+  --color-selected: #edf3ff;
+  --radius-control: 9px;
+  --radius-panel: 15px;
+  --shadow-panel: 0 2px 4px #1b325006, 0 1px 2px #1b325004;
+}
+
+@layer base {
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: 0.875rem;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3 { font-weight: 650; line-height: 1.25; }
+  h1 { font-size: clamp(1.625rem, 2.4vw, 2.125rem); letter-spacing: -.04em; }
+  h2 { font-size: 1.125rem; letter-spacing: -.025em; }
+  h3 { font-size: 1rem; letter-spacing: -.015em; }
+  svg { flex-shrink: 0; }
+  button:enabled { cursor: pointer; }
+  :focus-visible { outline: 3px solid #5085fa; outline-offset: 3px; }
+  main:focus { outline: none; }
+  body:has(dialog[open]) { overflow: hidden; }
+  @media (prefers-reduced-motion: no-preference) {
+    a, button, input, .shortcut-arrow { transition: background-color .15s, color .15s, box-shadow .15s, border-color .15s, transform .15s; }
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-panel border border-line bg-surface shadow-panel;
+  }
+  .button, .icon-button, .text-link, .nav-item {
+    @apply inline-flex items-center justify-center gap-2 rounded-control font-medium;
+  }
+  .button { @apply min-h-10 bg-primary px-4 text-white hover:bg-blue-700; }
+  .icon-button { @apply size-9 text-muted hover:bg-slate-100 hover:text-ink; }
+  .text-link { @apply min-h-9 text-primary hover:underline; }
+  .skip-link { @apply sr-only focus:fixed focus:top-3 focus:left-3 focus:z-20 focus:not-sr-only focus:bg-white focus:p-3; }
+  .search {
+    @apply flex h-10 items-center gap-2.5 rounded-control border border-line bg-canvas px-3 text-muted focus-within:border-primary;
+  }
+  .search input {
+    @apply min-w-0 bg-transparent text-sm text-ink placeholder:text-muted;
+    width: clamp(10rem, 17vw, 17rem);
+  }
+  .profile { @apply text-muted; }
+  .profile span { @apply grid size-9 place-items-center rounded-full border border-blue-100 bg-selected text-primary; }
+
+  .workspace {
+    --gutter: clamp(1rem, 3.5vw, 3.75rem);
+    --bar-height: 4.5rem;
+    --sidebar-width: clamp(15rem, 19vw, 17rem);
+  }
+  @media (width >= 48rem) {
+    .workspace { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+    .workspace.collapsed { --sidebar-width: 4.75rem; }
+    .collapsed .side-label { display: none; }
+    .collapsed :is(.brand, .identity, .nav-item) { justify-content: center; padding-inline: 0; }
+    .collapsed .identity { border-color: transparent; background: transparent; }
+  }
+  aside { @apply border-r border-line bg-surface; }
+  .sidebar {
+    @apply sticky top-0 flex h-dvh flex-col overflow-y-auto px-4;
+  }
+  dialog {
+    @apply m-0 h-dvh max-h-none w-72 max-w-[90vw] bg-surface text-ink backdrop:bg-slate-950/30;
+  }
+  .brand {
+    @apply shrink-0 gap-2.5 px-2 text-[1.125rem] font-bold tracking-[-.04em];
+    height: var(--bar-height);
+  }
+  .brand svg { color: var(--color-primary); }
+  .identity { @apply mt-4 mb-8 rounded-xl border border-line bg-canvas p-3; }
+  .identity-icon { @apply grid size-9 place-items-center rounded-control border border-line bg-surface text-slate-600 shadow-panel; }
+  .nav-label { @apply mb-2 px-3 text-[.6875rem] font-semibold tracking-[.1em] text-muted uppercase; }
+  .nav-item { @apply min-h-11 justify-start gap-3 px-3 text-[.9375rem] text-slate-600 hover:bg-slate-100 hover:text-ink; }
+  .nav-item[aria-current] { @apply bg-selected font-semibold text-primary; }
+  .topbar {
+    @apply sticky top-0 z-10 flex items-center border-b border-line bg-surface;
+    height: var(--bar-height);
+    padding-inline: calc(var(--gutter) - .5rem) var(--gutter);
+  }
+  .breadcrumb { @apply ml-3 border-l border-line pl-5 text-muted; }
+  main {
+    @apply mx-auto grid w-full max-w-[80rem] gap-8;
+    padding: 2rem var(--gutter) 3rem;
+  }
+  .welcome {
+    @apply relative flex items-center overflow-hidden rounded-panel border border-[#dce6fb] bg-[#f3f7ff];
+    min-height: clamp(11.5rem, 15vw, 14rem);
+    padding: 2rem clamp(1.5rem, 3vw, 3rem);
+  }
+  .welcome img { position: absolute; right: 0; bottom: 0; height: 100%; max-width: none; }
+  .welcome p { @apply mt-3 max-w-96 text-base leading-relaxed text-slate-600; }
+  .shortcut { @apply relative flex flex-col items-start gap-5 p-6 hover:border-blue-200 hover:shadow-md; }
+  .shortcut p { @apply mt-1.5; }
+  .shortcut-arrow { @apply absolute top-6 right-5 text-slate-400; }
+  .shortcut:hover .shortcut-arrow { @apply translate-x-0.5 text-primary; }
+  .tile { @apply grid size-11 shrink-0 place-items-center rounded-xl bg-selected text-primary; }
+  .members { @apply bg-[#e3f7f2] text-[#0b8978]; }
+  .invitations { @apply bg-[#f2ecff] text-[#8050dc]; }
+  .card-header { @apply flex min-h-16 items-center justify-between gap-2 border-b border-line px-6; }
+  .card-header h2 svg { @apply text-muted; }
+  .empty-state { @apply flex min-h-60 flex-col items-center justify-center px-5 py-9 text-center; }
+  .empty-state :is(h2,h3) { @apply mt-4; }
+  .empty-state p { @apply mt-1.5 text-muted; }
+
+  @media (48rem <= width < 64rem) {
+    .workspace { --sidebar-width: 13rem; --gutter: 1.25rem; }
+    .sidebar { @apply px-2.5; }
+    .brand { @apply gap-1.5 px-1 text-base; }
+    .brand svg { width: 28px; }
+    .search input { width: 8.25rem; }
+    .breadcrumb { @apply mr-2 ml-1.5 gap-2 pl-3; }
+  }
+  @media (width < 75rem) {
+    .welcome img { height: auto; width: 52%; }
+    .welcome { background: linear-gradient(100deg, #f3f7ff 50%, #dceaff); }
+    .welcome img { mask-image: linear-gradient(to bottom, transparent, black 15%); }
+    .welcome p { max-width: min(57%, 23rem); font-size: .9375rem; }
+    .shortcut { @apply p-4; }
+    .shortcut-arrow { @apply top-5 right-4; }
+  }
+  @media (width < 48rem) {
+    .workspace { --bar-height: 4rem; }
+    main { @apply gap-6 pt-5; }
+    .breadcrumb { @apply ml-1 border-0 pl-1; }
+  }
+  @media (width < 40rem) {
+    .search { @apply size-9 justify-center border-0 bg-transparent p-0; }
+    .search input { @apply sr-only; }
+    .profile > svg, .card-header h2 svg { display: none; }
+    .welcome { @apply items-start px-5 pt-6 pb-28; }
+    .welcome img { width: 92%; max-width: 24rem; }
+    .welcome h1 { @apply max-w-80 text-[1.6rem]; }
+    .welcome p { @apply mt-2 max-w-80 text-sm; }
+    .shortcut { @apply flex-row items-center gap-3.5 px-4 py-3.5; }
+    .shortcut p { @apply mt-1 text-[.8125rem]; }
+    .shortcut-arrow { @apply static ml-auto; }
+    .card-header { @apply min-h-14 px-4; }
+    .card-header h2 { @apply text-base; }
+    .empty-state { @apply min-h-52 py-6; }
+  }
+}
