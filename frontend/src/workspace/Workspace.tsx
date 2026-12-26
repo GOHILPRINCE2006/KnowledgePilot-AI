@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 're
 import { Icon } from './Icon'
 import { Brand } from '../Brand'
 import type { Session } from '../auth/api'
+import { MembersPage } from '../org/MembersPage'
+import { InvitationsPage } from '../org/InvitationsPage'
+import '../applications/applications.css'
 import landscape from './landscape.svg'
 import folder from './folder.svg'
 
@@ -207,7 +210,15 @@ export function Workspace({ session, signOutButton }: {
           </div>
         </header>
         <main id="content" ref={main} tabIndex={-1}>
-          {page?.id === 'overview' ? <Overview /> : <SectionPage page={page} />}
+          {page?.id === 'overview' ? (
+            <Overview />
+          ) : page?.id === 'members' ? (
+            <MembersPage session={session} />
+          ) : page?.id === 'invitations' ? (
+            <InvitationsPage session={session} />
+          ) : (
+            <SectionPage page={page} />
+          )}
         </main>
       </div>
     </div>

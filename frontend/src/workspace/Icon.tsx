@@ -26,6 +26,9 @@ const paths = {
   chevronRight: 'm9 18 6-6-6-6',
   inbox: 'M4 13h4l2 3h4l2-3h4M5.5 5h13l2.5 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6l2.5-8Z',
   alert: 'M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
+  plus: 'M12 5v14M5 12h14',
+  trash: 'M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14M10 11v5m4-5v5',
+  more: 'M12 6h.01M12 12h.01M12 18h.01',
 }
 
 export function Icon({ name, size = 20 }: { name: 'overview' | keyof typeof paths; size?: number }) {

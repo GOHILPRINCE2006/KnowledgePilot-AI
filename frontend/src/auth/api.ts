@@ -1,13 +1,20 @@
 import { apiRequest } from '../api'
 
 export type Context = 'org' | 'platform'
+export type OrgRole = 'OWNER' | 'ADMIN' | 'MEMBER'
 export type Credentials = { email: string; password: string; organization_slug?: string }
 
 // Only retain the fields displayed by the shell. The backend authorizes every request.
 type User = { full_name: string; email: string }
+export type OrgMembershipInfo = {
+  id: string
+  userId: string
+  role: OrgRole
+  joinedAt: string
+}
 export type Session =
   | { context: 'platform'; user: User; role?: string }
-  | { context: 'org'; user: User; organization: string }
+  | { context: 'org'; user: User; organization: string; membership: OrgMembershipInfo }
 
 const endpoints = { platform: '/auth', org: '/org/auth' }
 
@@ -59,6 +66,11 @@ function readUser(value: unknown): User {
   return { full_name: value.full_name, email: value.email }
 }
 
+function readOrgRole(value: unknown): OrgRole {
+  if (value === 'OWNER' || value === 'ADMIN' || value === 'MEMBER') return value
+  throw new Error('Unexpected workspace role')
+}
+
 export async function getSession(context: Context, signal?: AbortSignal): Promise<Session> {
   const response = await request(context, 'me', { signal })
   const data = await response.json()
@@ -66,10 +78,26 @@ export async function getSession(context: Context, signal?: AbortSignal): Promis
     const role = typeof data?.platform_role === 'string' ? data.platform_role : undefined
     return { context, user: readUser(data), role }
   }
-  if (typeof data?.organization?.name !== 'string' || !data.membership) {
+  if (
+    typeof data?.organization?.name !== 'string' ||
+    !data.membership ||
+    typeof data.membership.id !== 'string' ||
+    typeof data.user?.id !== 'string' ||
+    typeof data.membership.joined_at !== 'string'
+  ) {
     throw new Error('Unexpected workspace session')
   }
-  return { context, user: readUser(data.user), organization: data.organization.name }
+  return {
+    context,
+    user: readUser(data.user),
+    organization: data.organization.name,
+    membership: {
+      id: data.membership.id,
+      userId: data.user.id,
+      role: readOrgRole(data.membership.role),
+      joinedAt: data.membership.joined_at,
+    },
+  }
 }
 
 export async function login(context: Context, credentials: Credentials) {

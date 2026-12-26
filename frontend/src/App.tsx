@@ -5,7 +5,20 @@ import { Workspace } from './workspace/Workspace'
 import { Registration } from './registration/Registration'
 import { PlatformShell } from './applications/PlatformShell'
 import { OwnerActivationPage } from './activation/OwnerActivationPage'
+import { InviteAcceptPage } from './invitations/InviteAcceptPage'
 import { ErrorBoundary } from './components/ErrorBoundary'
+
+const INVITE_PATH_RE = /^\/invite\/([^/]+)\/?$/
+
+function readInviteToken(pathname: string): string | null {
+  const match = pathname.match(INVITE_PATH_RE)
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return match[1]
+  }
+}
 
 // Cross-context links load a fresh document. Only the current context is restored.
 const context: Context = location.pathname.split('/')[1] === 'platform' ? 'platform' : 'org'
@@ -32,6 +45,14 @@ export function App() {
     return (
       <ErrorBoundary>
         <OwnerActivationPage />
+      </ErrorBoundary>
+    )
+  }
+  const inviteToken = readInviteToken(location.pathname)
+  if (inviteToken !== null) {
+    return (
+      <ErrorBoundary>
+        <InviteAcceptPage token={inviteToken} />
       </ErrorBoundary>
     )
   }

@@ -5,6 +5,7 @@ import flight from '../auth/flight.svg'
 import landscape from '../workspace/landscape.svg'
 import '../auth/login.css'
 import './activation.css'
+import '../applications/applications.css'
 import { useOwnerActivation } from './useOwnerActivation'
 
 export function OwnerActivationPage() {
