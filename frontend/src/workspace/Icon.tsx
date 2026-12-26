@@ -15,7 +15,17 @@ const paths = {
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4.5 20a7.8 6 0 0 1 15 0',
   down: 'm6 9 6 6 6-6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  arrowLeft: 'M20 12H4m6 6-6-6 6-6',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3.5 2',
+  check: 'M20 6 9 17l-5-5',
+  checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-13 0 2.5 2.5L16 9',
+  xCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-6-3-6 6m0-6 6 6',
+  refresh: 'M3 12a9 9 0 0 1 15.3-6.4L21 8m0-5v5h-5m5 4a9 9 0 0 1-15.3 6.4L3 16m0 5v-5h5',
+  external: 'M14 5h5v5m0-5-9 9M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4',
+  chevronLeft: 'm15 18-6-6 6-6',
+  chevronRight: 'm9 18 6-6-6-6',
+  inbox: 'M4 13h4l2 3h4l2-3h4M5.5 5h13l2.5 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6l2.5-8Z',
+  alert: 'M12 9v4m0 4h.01M10.3 3.9 2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z',
 }
 
 export function Icon({ name, size = 20 }: { name: 'overview' | keyof typeof paths; size?: number }) {

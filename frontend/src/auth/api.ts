@@ -6,7 +6,7 @@ export type Credentials = { email: string; password: string; organization_slug?:
 // Only retain the fields displayed by the shell. The backend authorizes every request.
 type User = { full_name: string; email: string }
 export type Session =
-  | { context: 'platform'; user: User }
+  | { context: 'platform'; user: User; role?: string }
   | { context: 'org'; user: User; organization: string }
 
 const endpoints = { platform: '/auth', org: '/org/auth' }
@@ -62,7 +62,10 @@ function readUser(value: unknown): User {
 export async function getSession(context: Context, signal?: AbortSignal): Promise<Session> {
   const response = await request(context, 'me', { signal })
   const data = await response.json()
-  if (context === 'platform') return { context, user: readUser(data) }
+  if (context === 'platform') {
+    const role = typeof data?.platform_role === 'string' ? data.platform_role : undefined
+    return { context, user: readUser(data), role }
+  }
   if (typeof data?.organization?.name !== 'string' || !data.membership) {
     throw new Error('Unexpected workspace session')
   }

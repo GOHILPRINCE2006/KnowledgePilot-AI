@@ -1,22 +1,45 @@
 import { useEffect, useState } from 'react'
 import { AuthError, getSession, logout, type Context, type Session } from './auth/api'
-import { Login, PlatformHome } from './auth/Login'
+import { Login } from './auth/Login'
 import { Workspace } from './workspace/Workspace'
 import { Registration } from './registration/Registration'
+import { PlatformShell } from './applications/PlatformShell'
+import { OwnerActivationPage } from './activation/OwnerActivationPage'
+import { ErrorBoundary } from './components/ErrorBoundary'
 
 // Cross-context links load a fresh document. Only the current context is restored.
 const context: Context = location.pathname.split('/')[1] === 'platform' ? 'platform' : 'org'
 const loginPath = '/' + context + '/login'
-const home = context === 'platform' ? '/platform' : '/org/overview'
+const home = context === 'platform' ? '/platform/applications' : '/org/overview'
 
 function enterWorkspace() {
   const path = location.pathname.replace(/\/$/, '')
-  if (path === loginPath || !path || path === '/org') history.replaceState(null, '', home)
+  if (path === loginPath || !path || path === '/org' || path === '/platform') {
+    history.replaceState(null, '', home)
+  }
 }
 
 export function App() {
-  if (location.pathname.replace(/\/$/, '') === '/company/register') return <Registration />
-  return <SessionApp />
+  const path = location.pathname.replace(/\/$/, '')
+  if (path === '/company/register') {
+    return (
+      <ErrorBoundary>
+        <Registration />
+      </ErrorBoundary>
+    )
+  }
+  if (path === '/activate-owner') {
+    return (
+      <ErrorBoundary>
+        <OwnerActivationPage />
+      </ErrorBoundary>
+    )
+  }
+  return (
+    <ErrorBoundary>
+      <SessionApp />
+    </ErrorBoundary>
+  )
 }
 
 function SessionApp() {
@@ -103,7 +126,7 @@ function SessionApp() {
       {message && <p className="session-alert" role="alert">{message}</p>}
       {session.context === 'org'
         ? <Workspace session={session} signOutButton={signOutButton} />
-        : <PlatformHome email={session.user.email} signOutButton={signOutButton} />}
+        : <PlatformShell session={session} signOutButton={signOutButton} />}
     </>
   )
 }

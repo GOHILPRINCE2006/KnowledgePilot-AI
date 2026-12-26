@@ -1,0 +1,41 @@
+@reference "../index.css";
+
+@layer components {
+  .activation-state {
+    @apply mt-2;
+  }
+  .activation-icon {
+    @apply mb-5 grid size-14 place-items-center rounded-full;
+  }
+  .activation-icon-success {
+    @apply bg-emerald-50 text-emerald-700;
+  }
+  .activation-icon-danger {
+    @apply bg-red-50 text-red-700;
+  }
+  .activation-reasons {
+    @apply mt-5 grid gap-2 rounded-control border border-line bg-canvas p-4 text-sm text-slate-700 list-disc pl-8;
+  }
+  .activation-toggle {
+    @apply flex cursor-pointer items-center gap-2.5 rounded-control border border-line bg-canvas px-3.5 py-3 text-sm font-medium text-ink;
+    margin-bottom: 0;
+  }
+  .activation-toggle input {
+    @apply size-4 accent-primary;
+  }
+  .password-checklist {
+    @apply grid grid-cols-1 gap-1.5 rounded-control border border-line bg-canvas p-3.5 text-xs text-muted sm:grid-cols-2;
+  }
+  .password-checklist li {
+    @apply flex items-center gap-2;
+  }
+  .password-checklist li > span {
+    @apply grid size-4 shrink-0 place-items-center rounded-full border border-slate-300 text-transparent;
+  }
+  .password-checklist li.rule-met {
+    @apply font-medium text-emerald-800;
+  }
+  .password-checklist li.rule-met > span {
+    @apply border-emerald-600 bg-emerald-600 text-white;
+  }
+}
