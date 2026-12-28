@@ -23,9 +23,10 @@ function AuthLayout({ children, title }: { children: ReactNode; title: string })
   )
 }
 
-export function Login({ context, initialMessage, onSuccess }: {
+export function Login({ context, initialMessage, passwordChanged, onSuccess }: {
   context: Context
   initialMessage: string
+  passwordChanged?: boolean
   onSuccess: (session: Session) => void
 }) {
   const platform = context === 'platform'
@@ -44,6 +45,12 @@ export function Login({ context, initialMessage, onSuccess }: {
     event.preventDefault()
     if (busy) return
     const fields = new FormData(event.currentTarget)
+    const password = String(fields.get('password'))
+    // Match the API's Unicode character limit without truncating pasted passwords.
+    if ([...password].length > 128) {
+      setError('Password must not exceed 128 characters.')
+      return
+    }
     const slug = slugInput.current?.value.trim()
     if (needsSlug && (!slug || slug.length < 2)) {
       setError('Enter your organization slug.')
@@ -56,7 +63,7 @@ export function Login({ context, initialMessage, onSuccess }: {
     try {
       const current = await login(context, {
         email: String(fields.get('email')).trim(),
-        password: String(fields.get('password')),
+        password,
         organization_slug: slug,
       })
       onSuccess(current)
@@ -75,6 +82,11 @@ export function Login({ context, initialMessage, onSuccess }: {
       <p className="mt-3 text-base text-muted">
         {platform ? 'Use your platform administrator account to continue.' : 'Sign in to your organization’s workspace.'}
       </p>
+      {passwordChanged && (
+        <p className="notice-banner notice-success mt-5" role="status">
+          Password changed. Sign in again with your new password.
+        </p>
+      )}
       <form className="mt-8 grid grid-cols-1 gap-5" method="post" onSubmit={submit} aria-busy={busy}>
         <div>
           <label htmlFor="email">Email address</label>
@@ -91,7 +103,7 @@ export function Login({ context, initialMessage, onSuccess }: {
             <Icon name="lock" size={18} />
             <input id="password" name="password" type={visible ? 'text' : 'password'}
               placeholder="Enter your password" autoComplete="current-password" required
-              maxLength={128} disabled={busy} />
+              disabled={busy} />
             <button type="button" className="icon-button mr-1" disabled={busy}
               aria-label={visible ? 'Hide password' : 'Show password'}
               onClick={() => setVisible(!visible)}><Icon name={visible ? 'eyeOff' : 'eye'} size={19} /></button>

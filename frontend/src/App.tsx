@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AuthError, getSession, logout, type Context, type Session } from './auth/api'
 import { Login } from './auth/Login'
+import { ChangePassword } from './auth/ChangePassword'
 import { Workspace } from './workspace/Workspace'
 import { Registration } from './registration/Registration'
 import { PlatformShell } from './applications/PlatformShell'
@@ -67,6 +68,7 @@ function SessionApp() {
   const [session, setSession] = useState<Session | null>()
   const [message, setMessage] = useState('')
   const [signingOut, setSigningOut] = useState(false)
+  const [passwordChanged, setPasswordChanged] = useState(false)
   const signedIn = Boolean(session)
   const signedOut = session === null
 
@@ -131,12 +133,21 @@ function SessionApp() {
     return <main className="grid min-h-dvh place-items-center text-muted"><p role="status">Checking your session…</p></main>
   }
   if (!session) {
-    return <Login context={context} initialMessage={message} onSuccess={current => {
+    return <Login context={context} initialMessage={message} passwordChanged={passwordChanged} onSuccess={current => {
       enterWorkspace()
+      setPasswordChanged(false)
       setMessage('')
       setSession(current)
     }} />
   }
+  const passwordForm = (
+    <ChangePassword context={context} onChanged={() => {
+      history.replaceState(null, '', loginPath)
+      setMessage('')
+      setPasswordChanged(true)
+      setSession(null)
+    }} />
+  )
   const signOutButton = (
     <button className="button w-full disabled:opacity-60" disabled={signingOut} onClick={signOut}>
       {signingOut ? 'Signing out…' : 'Sign out'}
@@ -146,8 +157,8 @@ function SessionApp() {
     <>
       {message && <p className="session-alert" role="alert">{message}</p>}
       {session.context === 'org'
-        ? <Workspace session={session} signOutButton={signOutButton} />
-        : <PlatformShell session={session} signOutButton={signOutButton} />}
+        ? <Workspace session={session} signOutButton={signOutButton} passwordForm={passwordForm} />
+        : <PlatformShell session={session} signOutButton={signOutButton} passwordForm={passwordForm} />}
     </>
   )
 }

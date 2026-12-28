@@ -51,6 +51,7 @@ class User(Base):
         index=True,
     )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    session_version: Mapped[int] = mapped_column(default=0, server_default=sa.text("0"))
     platform_role: Mapped[PlatformRole] = mapped_column(
         Enum(
             PlatformRole,

@@ -70,6 +70,7 @@ def create_access_token(
     *,
     subject: str,
     role: PlatformRole,
+    session_version: int = 0,
     expires_delta: timedelta | None = None,
 ) -> str:
     """Create a signed JWT access token for a platform user."""
@@ -80,6 +81,7 @@ def create_access_token(
         "sub": subject,
         "role": role.value,
         "type": "access",
+        "sv": session_version,
         "iat": now,
         "exp": expire,
     }
@@ -109,6 +111,7 @@ def create_org_access_token(
     subject: str,
     organization_id: str,
     role: OrganizationRole,
+    session_version: int = 0,
     expires_delta: timedelta | None = None,
 ) -> str:
     """Create a signed JWT access token scoped to an organization user session."""
@@ -120,6 +123,7 @@ def create_org_access_token(
         "org_id": organization_id,
         "role": role.value,
         "type": "org_access",
+        "sv": session_version,
         "iat": now,
         "exp": expire,
     }

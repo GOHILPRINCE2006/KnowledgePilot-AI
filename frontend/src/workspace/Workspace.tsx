@@ -131,9 +131,10 @@ function SectionPage({ page }: { page?: Page }) {
   )
 }
 
-export function Workspace({ session, signOutButton }: {
+export function Workspace({ session, signOutButton, passwordForm }: {
   session: Extract<Session, { context: 'org' }>
   signOutButton: ReactNode
+  passwordForm: ReactNode
 }) {
   const [page, setPage] = useState(currentPage)
   const [collapsed, setCollapsed] = useState(false)
@@ -205,6 +206,7 @@ export function Workspace({ session, signOutButton }: {
             <div id="account" popover="auto" className="card account-menu">
               <p className="font-semibold">{session.user.full_name}</p>
               <p className="mb-4 text-muted">{session.user.email}</p>
+              <a className="button-secondary mb-2 w-full" href="/org/settings">Change password</a>
               {signOutButton}
             </div>
           </div>
@@ -216,6 +218,8 @@ export function Workspace({ session, signOutButton }: {
             <MembersPage session={session} />
           ) : page?.id === 'invitations' ? (
             <InvitationsPage session={session} />
+          ) : page?.id === 'settings' ? (
+            <><h1>Settings</h1>{passwordForm}</>
           ) : (
             <SectionPage page={page} />
           )}

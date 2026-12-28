@@ -1,9 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
-from app.core.security import validate_password_strength
+from app.core.security import PASSWORD_MAX_LENGTH, validate_password_strength
 from app.models.user import PlatformRole
 
 
@@ -14,6 +14,24 @@ class LoginRequest(BaseModel):
 
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    current_password: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    new_password: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+    confirm_new_password: SecretStr = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH)
+
+
+class PasswordRequirements(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    password_min_length: int
+    password_max_length: int = PASSWORD_MAX_LENGTH
+    require_uppercase: bool
+    require_number: bool
+    require_special_character: bool
 
 
 class UserRead(BaseModel):

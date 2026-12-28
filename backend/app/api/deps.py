@@ -51,7 +51,12 @@ def get_current_user(
         ) from exc
 
     user = db.get(User, user_id)
-    if user is None or user.platform_role.value != token_role:
+    # JWTs issued before session versioning are valid only until the first change.
+    if (
+        user is None
+        or user.platform_role.value != token_role
+        or payload.get("sv", 0) != user.session_version
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
@@ -133,7 +138,11 @@ def get_current_org_context(
             OrganizationMembership.organization_id == organization_id,
         )
     )
-    if membership is None or membership.role.value != token_role:
+    if (
+        membership is None
+        or membership.role.value != token_role
+        or payload.get("sv", 0) != membership.user.session_version
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",

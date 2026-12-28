@@ -121,3 +121,41 @@ export async function login(context: Context, credentials: Credentials) {
 export async function logout(context: Context) {
   await request(context, 'logout')
 }
+
+export type PasswordRequirements = {
+  password_min_length: number
+  password_max_length: number
+  require_uppercase: boolean
+  require_number: boolean
+  require_special_character: boolean
+}
+
+export async function passwordRequirements(context: Context, signal: AbortSignal): Promise<PasswordRequirements> {
+  const response = await apiRequest(endpoints[context] + '/password-requirements', {
+    credentials: 'include', signal,
+  })
+  if (!response.ok) throw new AuthError(response.status, 'Unable to load password requirements.')
+  return response.json()
+}
+
+export async function changePassword(context: Context, fields: {
+  current_password: string
+  new_password: string
+  confirm_new_password: string
+}) {
+  const response = await apiRequest(endpoints[context] + '/change-password', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'X-KP-Password-Change': '1' },
+    body: JSON.stringify(fields),
+  })
+  if (response.ok) return
+  // Never display server-provided validation input or arbitrary exception text.
+  const messages: Record<number, string> = {
+    400: 'Could not verify your current password. Check it and try again.',
+    401: 'Your session has expired. Sign in again.',
+    403: 'Password change was denied. Refresh the page and try again.',
+    422: 'Check the password requirements and confirmation, then try again.',
+  }
+  throw new AuthError(response.status, messages[response.status] ?? 'Unable to change password. Try again later.')
+}

@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.cli.bootstrap_super_admin import main as bootstrap_cli_main
@@ -13,6 +14,8 @@ from app.core.config import get_settings
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import get_db, get_engine
 from app.main import app
+from app.models.organization import Organization, OrganizationMembership
+from app.models.organization_settings import OrganizationSettings
 from app.models.user import PlatformRole, User
 from app.services.platform_admin import (
     SuperAdminAlreadyExistsError,
@@ -87,6 +90,139 @@ def _create_user_in_session(
     db_session.commit()
     db_session.refresh(user)
     return user
+
+
+PASSWORD_HEADERS = {"X-KP-Password-Change": "1"}
+OLD = "Previous!Password42"
+NEW = "  Untrimmed River!53  "
+CHANGE = {"current_password": OLD, "new_password": NEW, "confirm_new_password": NEW}
+PLATFORM = "/api/v1/auth"
+WORKSPACE = "/api/v1/org/auth"
+
+
+@pytest.fixture()
+def password_user(db_session: Session) -> User:
+    suffix = uuid.uuid4().hex[:10]
+    user = _create_user_in_session(
+        db_session, role=PlatformRole.ADMIN, email=f"change-{suffix}@example.com",
+        full_name="Password Test", password=OLD, must_change_password=True,
+    )
+    org = Organization(name="Password Test", slug=f"change-{suffix}")
+    db_session.add(OrganizationMembership(user=user, organization=org))
+    db_session.commit()
+    return user
+
+
+@pytest.mark.parametrize("context", [PLATFORM, WORKSPACE])
+def test_change_password_revokes_both_sessions(
+    client: TestClient, db_session: Session, password_user: User, context: str, caplog
+) -> None:
+    user = password_user
+    email, old_hash = user.email, user.password_hash
+    for path in (PLATFORM, WORKSPACE):
+        assert client.post(path + "/login", json={"email": email, "password": OLD}).status_code == 200
+        assert client.get(path + "/password-requirements").json()["password_min_length"] == 15
+    original_cookies = dict(client.cookies)
+    response = client.post(context + "/change-password", json=CHANGE, headers=PASSWORD_HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {"message": "Password changed. Sign in again."}
+    db_session.refresh(user)
+    assert user.email == email and not user.must_change_password
+    assert user.password_hash.startswith("$argon2id$")
+    assert verify_password(NEW, user.password_hash)
+    assert not verify_password(NEW.strip(), user.password_hash)
+    assert not verify_password(OLD, user.password_hash)
+    for secret in (OLD, NEW, user.password_hash, old_hash):
+        assert secret not in response.text and secret not in caplog.text
+
+    # Replay copied cookies rather than relying on browser cookie deletion.
+    client.cookies.clear()
+    client.cookies.update(original_cookies)
+    for path in (PLATFORM, WORKSPACE):
+        assert client.get(path + "/me").status_code == 401
+        assert client.post(path + "/change-password", json=CHANGE, headers=PASSWORD_HEADERS).status_code == 401
+    client.cookies.clear()
+    for path in (PLATFORM, WORKSPACE):
+        assert client.post(path + "/login", json={"email": email, "password": OLD}).status_code == 401
+        assert client.post(path + "/login", json={"email": email, "password": NEW}).status_code == 200
+        assert client.get(path + "/me").status_code == 200
+
+
+def test_change_password_rejects_invalid_requests_without_writes(
+    client: TestClient, db_session: Session, password_user: User, caplog
+) -> None:
+    user = password_user
+    original = user.password_hash
+    other = _create_user_in_session(
+        db_session, role=PlatformRole.NONE, email=f"{uuid.uuid4().hex}@example.com",
+        full_name="Other User", password=OLD,
+    )
+    other_hash = other.password_hash
+    path = PLATFORM + "/change-password"
+    for prefix in (PLATFORM, WORKSPACE):
+        assert client.post(prefix + "/change-password", json=CHANGE, headers=PASSWORD_HEADERS).status_code == 401
+        assert client.get(prefix + "/password-requirements").status_code == 401
+    assert client.post(PLATFORM + "/login", json={"email": user.email, "password": OLD}).status_code == 200
+    assert client.post(path, json=CHANGE).status_code == 403
+    cross_site = {**PASSWORD_HEADERS, "Origin": "https://attacker.invalid"}
+    assert client.post(path, json=CHANGE, headers=cross_site).status_code == 403
+    cases = [
+        ({"current_password": "incorrect-secret"}, 400),
+        ({"confirm_new_password": "mismatch-secret"}, 422),
+        ({"user_id": str(other.id)}, 422),
+        ({"email": other.email}, 422),
+        ({"current_password": {"unexpected": OLD}}, 422),
+        ({"current_password": OLD * 10}, 422),
+        ({"current_password": OLD * 1000}, 413),
+    ]
+    for value in (OLD, "weak", " " * 20, "a" * 129, "lowercase without numbers"):
+        cases.append(({"new_password": value, "confirm_new_password": value}, 422))
+    for overrides, expected in cases:
+        response = client.post(path, json={**CHANGE, **overrides}, headers=PASSWORD_HEADERS)
+        assert response.status_code == expected
+        for secret in (OLD, NEW, original, "incorrect-secret", "mismatch-secret"):
+            assert secret not in response.text and secret not in caplog.text
+    db_session.refresh(user)
+    db_session.refresh(other)
+    assert user.password_hash == original and user.must_change_password
+    assert other.password_hash == other_hash
+    assert user.session_version == 0
+    assert client.get(PLATFORM + "/me").status_code == 200
+
+
+def test_password_commit_error_rolls_back_and_redacts(
+    client: TestClient, db_session: Session, password_user: User,
+    monkeypatch: pytest.MonkeyPatch, caplog,
+) -> None:
+    before = password_user.password_hash
+    credentials = {"email": password_user.email, "password": OLD}
+    assert client.post(PLATFORM + "/login", json=credentials).status_code == 200
+
+    def fail_commit() -> None:
+        raise SQLAlchemyError("Simulated failure: " + before)
+
+    monkeypatch.setattr(db_session, "commit", fail_commit)
+    response = client.post(PLATFORM + "/change-password", json=CHANGE, headers=PASSWORD_HEADERS)
+    assert response.status_code == 503
+    assert before not in response.text and before not in caplog.text
+    db_session.refresh(password_user)
+    assert password_user.password_hash == before
+    assert password_user.session_version == 0 and password_user.must_change_password
+    assert client.get(PLATFORM + "/me").status_code == 200
+
+
+def test_password_policy_combines_active_workspaces(
+    client: TestClient, db_session: Session, password_user: User,
+) -> None:
+    extra = Organization(name="Stricter policy", slug=f"strict-{uuid.uuid4().hex}")
+    extra.settings = OrganizationSettings(password_min_length=32, require_number=False)
+    db_session.add(OrganizationMembership(user=password_user, organization=extra))
+    db_session.commit()
+    credentials = {"email": password_user.email, "password": OLD}
+    assert client.post(PLATFORM + "/login", json=credentials).status_code == 200
+    policy = client.get(PLATFORM + "/password-requirements").json()
+    assert policy["password_min_length"] == 32 and policy["require_number"]
+    assert client.post(PLATFORM + "/change-password", json=CHANGE, headers=PASSWORD_HEADERS).status_code == 422
 
 
 def test_password_hashing_and_verification() -> None:

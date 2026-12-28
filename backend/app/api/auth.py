@@ -52,6 +52,7 @@ def login(
     token = create_access_token(
         subject=str(user.id),
         role=user.platform_role,
+        session_version=user.session_version,
     )
     response.set_cookie(
         key=settings.auth_cookie_name,

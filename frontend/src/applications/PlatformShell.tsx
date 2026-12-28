@@ -10,7 +10,8 @@ import './applications.css'
 const APPLICATION_ID_RE =
   /^\/platform\/applications\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})\/?$/i
 
-function parsePlatformRoute(pathname: string): { view: 'list' } | { view: 'detail'; id: string } {
+function parsePlatformRoute(pathname: string): { view: 'list' } | { view: 'detail'; id: string } | { view: 'settings' } {
+  if (/^\/platform\/settings\/?$/.test(pathname)) return { view: 'settings' }
   const match = pathname.match(APPLICATION_ID_RE)
   if (match) return { view: 'detail', id: match[1] }
   return { view: 'list' }
@@ -78,16 +79,18 @@ function PlatformSidebar({
 export function PlatformShell({
   session,
   signOutButton,
+  passwordForm,
 }: {
   session: Extract<Session, { context: 'platform' }>
   signOutButton: ReactNode
+  passwordForm: ReactNode
 }) {
   const [route, setRoute] = useState(() => parsePlatformRoute(window.location.pathname))
   const [collapsed, setCollapsed] = useState(false)
   const drawer = useRef<HTMLDialogElement>(null)
   const main = useRef<HTMLElement>(null)
   const roleLabel = session.role ? formatRoleLabel(session.role) : 'Administrator'
-  const pageTitle = route.view === 'detail' ? 'Application Details' : 'Applications'
+  const pageTitle = route.view === 'settings' ? 'Settings' : route.view === 'detail' ? 'Application Details' : 'Applications'
 
   useEffect(() => {
     document.title = `${pageTitle} · Platform Administration · KnowledgePilot AI`
@@ -178,7 +181,7 @@ export function PlatformShell({
                 <span className="font-semibold text-ink">Details</span>
               </>
             ) : (
-              <span className="font-semibold text-ink">Applications</span>
+              <span className="font-semibold text-ink">{pageTitle}</span>
             )}
           </div>
           <div className="ml-auto flex items-center gap-3 sm:gap-5">
@@ -197,12 +200,15 @@ export function PlatformShell({
               <p className="font-semibold">{session.user.full_name}</p>
               <p className="text-muted">{session.user.email}</p>
               <p className="mt-1 mb-4 text-xs font-medium text-primary">{roleLabel}</p>
+              <a className="button-secondary mb-2 w-full" href="/platform/settings">Change password</a>
               {signOutButton}
             </div>
           </div>
         </header>
         <main id="content" ref={main} tabIndex={-1}>
-          {route.view === 'detail' ? (
+          {route.view === 'settings' ? (
+            <><h1>Settings</h1>{passwordForm}</>
+          ) : route.view === 'detail' ? (
             <ApplicationDetailPage
               applicationId={route.id}
               onBack={() => navigatePlatform('/platform/applications')}

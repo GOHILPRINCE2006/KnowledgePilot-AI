@@ -117,6 +117,7 @@ def org_login(
         subject=str(user.id),
         organization_id=str(organization.id),
         role=membership.role,
+        session_version=user.session_version,
     )
     response.set_cookie(
         key=settings.org_auth_cookie_name,
