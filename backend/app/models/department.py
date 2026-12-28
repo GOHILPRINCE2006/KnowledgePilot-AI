@@ -31,6 +31,7 @@ class Department(Base):
     organization: Mapped["Organization"] = relationship(back_populates="departments")
 
     __table_args__ = (
+        sa.UniqueConstraint("organization_id", "id", name="uq_departments_org_id"),
         sa.CheckConstraint("name = btrim(name) AND name <> ''", name="ck_departments_name"),
         sa.Index("uq_departments_org_name", organization_id, sa.func.lower(name), unique=True),
     )

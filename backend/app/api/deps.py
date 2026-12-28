@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.core.security import decode_access_token, decode_org_access_token
 from app.db.session import get_db
+from app.models.department import Department
 from app.models.organization import (
     Organization,
     OrganizationMembership,
@@ -25,6 +26,16 @@ class OrgContext:
     user: User
     organization: Organization
     membership: OrganizationMembership
+
+    def can_manage_department(self, department: Department) -> bool:
+        """Delegated department operations only, never Owner-only settings or assignments."""
+        if department.organization_id != self.organization.id:
+            return False
+        return self.membership.role == OrganizationRole.OWNER or (
+            department.is_active
+            and self.membership.role == OrganizationRole.MANAGER
+            and self.membership.managed_department_id == department.id
+        )
 
 
 def get_current_user(

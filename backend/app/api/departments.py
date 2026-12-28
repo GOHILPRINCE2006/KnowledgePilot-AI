@@ -6,9 +6,13 @@ from sqlalchemy.orm import Session
 from app.api.deps import OrgContext, get_current_org_context, require_org_owner
 from app.db.session import get_db
 from app.models.department import Department
+from app.models.organization import OrganizationRole
 from app.schemas.department import (
     DepartmentCreateRequest,
     DepartmentListResponse,
+    DepartmentManagerAssignment,
+    DepartmentManagerRead,
+    DepartmentManagersRead,
     DepartmentRead,
     DepartmentUpdateRequest,
 )
@@ -96,3 +100,65 @@ def deactivate_department(
     department = _lookup(db, context, department_id)
     department.is_active = False
     return _save(db, department)
+
+
+def _managers(
+    db: Session, context: OrgContext, department: Department, *, available: bool = False
+) -> DepartmentManagersRead:
+    owner = context.membership.role == OrganizationRole.OWNER
+    return DepartmentManagersRead(
+        organization_id=department.organization_id,
+        department_id=department.id,
+        items=[
+            DepartmentManagerRead(
+                membership_id=row.membership_id, full_name=row.full_name,
+                email=row.email if owner else None,
+            )
+            for row in service.list_managers(db, department, available=available)
+        ],
+    )
+
+
+@router.get("/{department_id}/managers/available")
+def available_managers(
+    department_id: uuid.UUID,
+    context: OrgContext = Depends(require_org_owner),
+    db: Session = Depends(get_db),
+) -> DepartmentManagersRead:
+    return _managers(db, context, _lookup(db, context, department_id), available=True)
+
+
+@router.get("/{department_id}/managers")
+def assigned_managers(
+    department_id: uuid.UUID,
+    context: OrgContext = Depends(get_current_org_context),
+    db: Session = Depends(get_db),
+) -> DepartmentManagersRead:
+    return _managers(db, context, _lookup(db, context, department_id))
+
+
+@router.post("/{department_id}/managers", status_code=status.HTTP_201_CREATED)
+def assign_managers(
+    department_id: uuid.UUID,
+    payload: DepartmentManagerAssignment,
+    context: OrgContext = Depends(require_org_owner),
+    db: Session = Depends(get_db),
+) -> DepartmentManagersRead:
+    department = _lookup(db, context, department_id)
+    try:
+        service.assign_managers(db, department, payload.membership_ids)
+    except service.ManagerAssignmentConflict as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+    return _managers(db, context, department)
+
+
+@router.delete("/{department_id}/managers/{membership_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_manager(
+    department_id: uuid.UUID,
+    membership_id: uuid.UUID,
+    context: OrgContext = Depends(require_org_owner),
+    db: Session = Depends(get_db),
+) -> None:
+    if not service.remove_manager(db, _lookup(db, context, department_id), membership_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Manager assignment not found.")

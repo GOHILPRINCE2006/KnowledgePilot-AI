@@ -3,6 +3,7 @@ import { formatDateTime } from '../applications/api'
 import { StatusBadge } from '../components/StatusBadge'
 import { departmentError, getDepartment, type Department } from './departmentApi'
 import type { DepartmentAction } from './DepartmentDialog'
+import { DepartmentManagers } from './DepartmentManagers'
 
 export function DepartmentStatus({ active }: { active: boolean }) {
   return <StatusBadge label={active ? 'Active' : 'Inactive'} tone={active ? 'approved' : 'neutral'} />
@@ -15,6 +16,7 @@ export function DepartmentDetails({ organizationId, departmentId, onAction }: {
 }) {
   const [department, setDepartment] = useState<Department>()
   const [error, setError] = useState('')
+  const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -22,7 +24,7 @@ export function DepartmentDetails({ organizationId, departmentId, onAction }: {
       .then(item => { if (!controller.signal.aborted) setDepartment(item) })
       .catch(failure => { if (!controller.signal.aborted) setError(departmentError(failure)) })
     return () => controller.abort()
-  }, [organizationId, departmentId])
+  }, [organizationId, departmentId, revision])
 
   if (error) return <p role="alert" className="notice-banner notice-danger">{error}</p>
   if (!department) return <p role="status" className="p-5 text-muted">Loading department details…</p>
@@ -37,6 +39,8 @@ export function DepartmentDetails({ organizationId, departmentId, onAction }: {
         <div><dt>Created</dt><dd>{formatDateTime(department.created_at)}</dd></div>
         <div><dt>Last updated</dt><dd>{formatDateTime(department.updated_at)}</dd></div>
       </dl>
+      <DepartmentManagers department={department} owner={Boolean(onAction)}
+        onChanged={() => setRevision(value => value + 1)} />
       {onAction && (
         <div className="flex flex-wrap gap-2">
           <button className="button-secondary" onClick={() => onAction({ kind: 'edit', department })}>

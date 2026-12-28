@@ -473,6 +473,7 @@ def update_organization_member(
     check_management_role(actor_org_role)
     membership = db.scalar(
         select(OrganizationMembership)
+        .with_for_update(of=OrganizationMembership)
         .options(joinedload(OrganizationMembership.user))
         .where(
             OrganizationMembership.id == membership_id,
@@ -502,6 +503,13 @@ def update_organization_member(
                 "Only an organization OWNER can assign the OWNER role."
             )
 
+    if membership.managed_department_id is not None and (
+        is_active is False or (role is not None and role != OrganizationRole.MANAGER)
+    ):
+        if actor_org_role == OrganizationRole.MANAGER:
+            raise OrganizationRoleForbiddenError("Only an Owner can unassign a department Manager.")
+        membership.managed_department_id = None
+
     if role is not None:
         membership.role = role
     if is_active is not None:
@@ -523,7 +531,7 @@ def remove_organization_member(
     """Remove a user's membership from an organization without deleting their unified user record."""
     check_management_role(actor_org_role)
     membership = db.scalar(
-        select(OrganizationMembership).where(
+        select(OrganizationMembership).with_for_update().where(
             OrganizationMembership.id == membership_id,
             OrganizationMembership.organization_id == organization_id,
         )
@@ -544,6 +552,8 @@ def remove_organization_member(
             "Only an organization OWNER can remove an OWNER membership."
         )
 
+    if actor_org_role == OrganizationRole.MANAGER and membership.managed_department_id is not None:
+        raise OrganizationRoleForbiddenError("Only an Owner can unassign a department Manager.")
     db.delete(membership)
     db.commit()
 

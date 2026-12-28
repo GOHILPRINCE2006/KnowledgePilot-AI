@@ -79,3 +79,45 @@ export function departmentError(error: unknown) {
     ? error.message
     : 'Request failed. Check your connection and try again.'
 }
+
+export type DepartmentManager = {
+  membership_id: string
+  full_name: string
+  email: string | null
+}
+
+function managersPath(department: Department) {
+  return path + '/' + encodeURIComponent(department.id) + '/managers'
+}
+
+async function readManagers(response: Response, department: Department) {
+  const data: { organization_id: string; department_id: string; items: DepartmentManager[] } = await response.json()
+  if (data.organization_id !== department.organization_id || data.department_id !== department.id) {
+    throw new OrgApiError(403, changedWorkspace)
+  }
+  return data.items
+}
+
+export async function listDepartmentManagers(department: Department, signal: AbortSignal, available = false) {
+  const response = await apiRequest(managersPath(department) + (available ? '/available' : ''), {
+    credentials: 'include', signal,
+  })
+  await ensureOk(response, 'Unable to load department managers.')
+  return readManagers(response, department)
+}
+
+export async function assignDepartmentManagers(department: Department, ids: string[]) {
+  const response = await apiRequest(managersPath(department), {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ membership_ids: ids }),
+  })
+  await ensureOk(response, 'Unable to assign managers.')
+  return readManagers(response, department)
+}
+
+export async function removeDepartmentManager(department: Department, membershipId: string) {
+  const response = await apiRequest(managersPath(department) + '/' + encodeURIComponent(membershipId), {
+    method: 'DELETE', credentials: 'include',
+  })
+  await ensureOk(response, 'Unable to remove the manager.')
+}

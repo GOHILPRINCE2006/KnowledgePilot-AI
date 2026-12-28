@@ -1,10 +1,12 @@
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.department import Department
+from app.models.organization import OrganizationMembership, OrganizationRole
+from app.models.user import User
 
 
 class DuplicateDepartmentName(Exception):
@@ -51,3 +53,74 @@ def save_department(db: Session, department: Department) -> Department:
         raise
     db.refresh(department)
     return department
+
+
+class ManagerAssignmentConflict(Exception):
+    """A manager or department is no longer eligible for assignment."""
+
+
+def list_managers(db: Session, department: Department, *, available: bool = False):
+    filters = [
+        OrganizationMembership.organization_id == department.organization_id,
+        OrganizationMembership.role == OrganizationRole.MANAGER,
+        OrganizationMembership.is_active.is_(True),
+    ]
+    if available:
+        if not department.is_active:
+            return []
+        filters.extend([OrganizationMembership.managed_department_id.is_(None), User.is_active.is_(True)])
+    else:
+        filters.append(OrganizationMembership.managed_department_id == department.id)
+    return db.execute(
+        select(OrganizationMembership.id.label("membership_id"), User.full_name, User.email)
+        .join(OrganizationMembership.user)
+        .where(*filters)
+        .order_by(func.lower(User.full_name), OrganizationMembership.id)
+    ).all()
+
+
+def assign_managers(db: Session, department: Department, membership_ids: list[uuid.UUID]) -> None:
+    # Serialize with deactivation, then lock candidates in a consistent order.
+    active = db.scalar(
+        select(Department.is_active).where(
+            Department.organization_id == department.organization_id, Department.id == department.id
+        ).with_for_update()
+    )
+    if not active:
+        raise ManagerAssignmentConflict("Inactive departments cannot receive Managers.")
+    managers = db.scalars(
+        select(OrganizationMembership)
+        .join(OrganizationMembership.user)
+        .where(
+            OrganizationMembership.organization_id == department.organization_id,
+            OrganizationMembership.id.in_(membership_ids),
+            OrganizationMembership.role == OrganizationRole.MANAGER,
+            OrganizationMembership.is_active.is_(True),
+            User.is_active.is_(True),
+        )
+        .order_by(OrganizationMembership.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    if len(managers) != len(membership_ids):
+        raise ManagerAssignmentConflict("Choose distinct, active Managers from this organization.")
+    if any(manager.managed_department_id is not None for manager in managers):
+        raise ManagerAssignmentConflict("A selected Manager is already assigned to a department.")
+    for manager in managers:
+        manager.managed_department_id = department.id
+    db.commit()
+
+
+def remove_manager(db: Session, department: Department, membership_id: uuid.UUID) -> bool:
+    removed = db.scalar(
+        update(OrganizationMembership)
+        .where(
+            OrganizationMembership.organization_id == department.organization_id,
+            OrganizationMembership.managed_department_id == department.id,
+            OrganizationMembership.id == membership_id,
+        )
+        .values(managed_department_id=None)
+        .returning(OrganizationMembership.id)
+    )
+    db.commit()
+    return removed is not None

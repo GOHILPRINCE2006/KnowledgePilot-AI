@@ -6,10 +6,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import OrgContext
 from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import get_db, get_engine
 from app.main import app
+from app.models.department import Department
 from app.models.organization import Organization, OrganizationMembership, OrganizationRole
 from app.models.user import PlatformRole, User
 
@@ -123,6 +125,114 @@ def department_login(client: TestClient, db_session: Session):
         return str(org.id)
 
     return login
+
+
+@pytest.fixture()
+def manager_setup(client: TestClient, department_login):
+    department_login()
+    paths = []
+    for name in ("Engineering", "Research"):
+        item = client.post(DEPARTMENTS, json={"name": name}).json()
+        paths.append(f"{DEPARTMENTS}/{item['id']}/managers")
+    manager = client.get(paths[0] + "/available").json()["items"][0]["membership_id"]
+    return paths[0], paths[1], manager
+
+
+def test_department_manager_batch_and_removal(client: TestClient, manager_setup, department_login) -> None:
+    first, second, manager = manager_setup
+    other = client.post("/api/v1/org/members", json={
+        "full_name": "Second Manager", "role": "ADMIN",
+        "email": f"{uuid.uuid4().hex}@example.com", "password": "SecondManager!2026",
+    }).json()["id"]
+    assert client.post(first, json={"membership_ids": [manager, manager]}).status_code == 409
+    assert client.post(first, json={"membership_ids": []}).status_code == 422
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 201
+    assert client.post(second, json={"membership_ids": [other, manager]}).status_code == 409
+    assert client.get(second).json()["items"] == []
+    assert client.delete(f"{second}/{manager}").status_code == 404
+    assert client.delete(f"{first}/{manager}").status_code == 204
+    result = client.post(second, json={"membership_ids": [other, manager]})
+    assert result.status_code == 201
+    assert {m["membership_id"] for m in result.json()["items"]} == {manager, other}
+    assert client.get(first + "/available").json()["items"] == []
+    assert client.delete(f"{second}/{manager}").status_code == 204
+    assert client.get(first + "/available").json()["items"][0]["membership_id"] == manager
+    assert client.get(second).json()["items"][0]["membership_id"] == other
+    # A peer Manager cannot bypass assignment protection through membership APIs.
+    department_login(OrganizationRole.MANAGER)
+    member_path = f"/api/v1/org/members/{other}"
+    assert client.patch(member_path, json={"role": "MEMBER"}).status_code == 403
+    assert client.patch(member_path, json={"is_active": False}).status_code == 403
+    assert client.delete(member_path).status_code == 403
+    department_login()
+    assert client.patch(member_path, json={"is_active": False}).status_code == 200
+    assert client.patch(member_path, json={"is_active": True}).status_code == 200
+    assert client.get(second).json()["items"] == []
+
+
+def test_assignment_validates_membership_and_tenant(client: TestClient, manager_setup, department_login):
+    first, _, manager = manager_setup
+    for role in ("MEMBER", "OWNER"):
+        member = client.get("/api/v1/org/members", params={"role": role}).json()["items"][0]
+        assert client.post(first, json={"membership_ids": [member["id"]]}).status_code == 409
+    department_login(org_index=1)
+    foreign = client.post(DEPARTMENTS, json={"name": "Beta"}).json()
+    foreign_path = f"{DEPARTMENTS}/{foreign['id']}/managers"
+    assert client.post(foreign_path, json={"membership_ids": [manager]}).status_code == 409
+    assert client.get(first).status_code == 404
+    assert client.get(first + "/available").status_code == 404
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 404
+    assert client.delete(f"{first}/{manager}").status_code == 404
+    department_login()
+    assert client.get(first).json()["items"] == []
+    assert client.patch(f"/api/v1/org/members/{manager}", json={"is_active": False}).status_code == 200
+    assert client.get(first + "/available").json()["items"] == []
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 409
+
+
+@pytest.mark.parametrize("role", [OrganizationRole.MANAGER, OrganizationRole.EMPLOYEE])
+def test_assignment_owner_only(client: TestClient, manager_setup, department_login, role):
+    first, second, manager = manager_setup
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 201
+    department_login(role)
+    assert client.get(first + "/available").status_code == 403
+    assert client.post(second, json={"membership_ids": [manager]}).status_code == 403
+    assert client.delete(f"{first}/{manager}").status_code == 403
+    assert client.patch(first.removesuffix("/managers"), json={"name": "Changed"}).status_code == 403
+    row = client.get(first).json()["items"][0]
+    assert row["membership_id"] == manager and row["email"] is None
+    client.cookies.clear()
+    assert client.get(first).status_code == 401
+
+
+def test_delegated_department_authority(
+    client: TestClient, db_session: Session, manager_setup,
+):
+    first, second, manager = manager_setup
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 201
+    membership = db_session.get(OrganizationMembership, uuid.UUID(manager))
+    current = membership.managed_department
+    other = db_session.get(Department, uuid.UUID(client.get(second).json()["department_id"]))
+    context = OrgContext(membership.user, membership.organization, membership)
+    assert context.can_manage_department(current)
+    assert not context.can_manage_department(other)
+    owner = db_session.scalar(select(OrganizationMembership).where(
+        OrganizationMembership.organization_id == membership.organization_id,
+        OrganizationMembership.role == OrganizationRole.OWNER,
+    ))
+    owner_context = OrgContext(owner.user, owner.organization, owner)
+    assert owner_context.can_manage_department(current) and owner_context.can_manage_department(other)
+    foreign = Department(organization_id=uuid.uuid4(), name="Foreign", is_active=True)
+    assert not owner_context.can_manage_department(foreign)
+    assert not context.can_manage_department(foreign)
+    assert client.patch(first.removesuffix("/managers") + "/deactivate").status_code == 200
+    assert not context.can_manage_department(current)
+    assert client.post(first, json={"membership_ids": [manager]}).status_code == 409
+    assert client.delete(f"{first}/{manager}").status_code == 204
+    assert client.post(second, json={"membership_ids": [manager]}).status_code == 201
+    assert client.patch(f"/api/v1/org/members/{manager}", json={"role": "MEMBER"}).status_code == 200
+    assert client.get(second).json()["items"] == []
+    assert not context.can_manage_department(other)
 
 
 def test_department_lifecycle(client: TestClient, department_login) -> None:

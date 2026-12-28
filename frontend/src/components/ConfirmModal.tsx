@@ -8,6 +8,7 @@ export function ConfirmModal({
   confirmLabel,
   confirmTone = 'primary',
   busy = false,
+  confirmDisabled = false,
   onCancel,
   onConfirm,
   children,
@@ -18,6 +19,7 @@ export function ConfirmModal({
   confirmLabel: string
   confirmTone?: 'primary' | 'danger'
   busy?: boolean
+  confirmDisabled?: boolean
   onCancel: () => void
   onConfirm: () => void
   children?: ReactNode
@@ -76,7 +78,7 @@ export function ConfirmModal({
           <button
             type="button"
             className={confirmTone === 'danger' ? 'button-danger' : 'button'}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
             onClick={onConfirm}
           >
             {confirmLabel}

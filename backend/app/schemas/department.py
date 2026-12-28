@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Self
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 # PostgreSQL text columns cannot store NUL characters.
 DepartmentName = Annotated[
@@ -52,3 +52,21 @@ class DepartmentListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DepartmentManagerAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    membership_ids: list[uuid.UUID] = Field(min_length=1)
+
+
+class DepartmentManagerRead(BaseModel):
+    membership_id: uuid.UUID
+    full_name: str
+    email: str | None
+
+
+class DepartmentManagersRead(BaseModel):
+    organization_id: uuid.UUID
+    department_id: uuid.UUID
+    items: list[DepartmentManagerRead]

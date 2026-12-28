@@ -184,6 +184,15 @@ class OrganizationMembership(Base):
             "user_id",
             name="uq_organization_memberships_org_user",
         ),
+        sa.ForeignKeyConstraint(
+            ["organization_id", "managed_department_id"],
+            ["departments.organization_id", "departments.id"],
+            name="fk_membership_managed_department",
+        ),
+        CheckConstraint(
+            "managed_department_id IS NULL OR (role = 'ADMIN' AND is_active)",
+            name="ck_managed_department_active_manager",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -203,6 +212,8 @@ class OrganizationMembership(Base):
         nullable=False,
         index=True,
     )
+    managed_department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    managed_department: Mapped["Department | None"] = relationship(viewonly=True)
     role: Mapped[OrganizationRole] = mapped_column(
         Enum(
             OrganizationRole,
