@@ -16,7 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
+from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship, validates
 
 from app.db.base import Base
 from app.models.user import User, normalize_email
@@ -214,6 +214,7 @@ class OrganizationMembership(Base):
     )
     managed_department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     managed_department: Mapped["Department | None"] = relationship(viewonly=True)
+    has_department_memberships: Mapped[bool | None] = query_expression()
     role: Mapped[OrganizationRole] = mapped_column(
         Enum(
             OrganizationRole,

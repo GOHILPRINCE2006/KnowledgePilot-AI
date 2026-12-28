@@ -146,6 +146,10 @@ export function MembersPage({
     return true
   }
 
+  function canRemoveFromOrganization(member: OrganizationMembershipRead) {
+    return actorRole === 'OWNER' || (member.role === 'MEMBER' && member.has_department_memberships === false)
+  }
+
   function openRoleModal(member: OrganizationMembershipRead) {
     clearMessages()
     setSelectedRole(member.role)
@@ -332,7 +336,7 @@ export function MembersPage({
                               >
                                 Change role
                               </button>
-                              <button
+                              {canRemoveFromOrganization(member) && <button
                                 type="button"
                                 className="icon-button text-red-600 hover:bg-red-50 hover:text-red-700"
                                 aria-label={`Remove ${member.user.full_name}`}
@@ -344,7 +348,7 @@ export function MembersPage({
                                 }}
                               >
                                 <Icon name="trash" size={16} />
-                              </button>
+                              </button>}
                             </div>
                           ) : (
                             <span className="text-xs text-muted">
@@ -407,7 +411,7 @@ export function MembersPage({
                           >
                             Change role
                           </button>
-                          <button
+                          {canRemoveFromOrganization(member) && <button
                             type="button"
                             className="button-danger min-h-8 px-2.5 text-xs"
                             disabled={busy}
@@ -417,7 +421,7 @@ export function MembersPage({
                             }}
                           >
                             Remove
-                          </button>
+                          </button>}
                         </div>
                       )}
                     </div>

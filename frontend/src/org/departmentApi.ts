@@ -2,6 +2,7 @@ import { apiRequest } from '../api'
 import { AuthError, getSession } from '../auth/api'
 import { ensureOk, OrgApiError } from './api'
 import { ORG_PAGE_SIZE } from './types'
+import type { OrgRole } from '../auth/api'
 
 export type Department = {
   id: string
@@ -84,6 +85,46 @@ export type DepartmentManager = {
   membership_id: string
   full_name: string
   email: string | null
+}
+
+export type DepartmentMember = {
+  user_id: string
+  full_name: string
+  email: string
+  role: OrgRole
+  joined_at: string
+}
+
+export type DepartmentMemberPage = {
+  organization_id: string
+  department_id: string
+  items: DepartmentMember[]
+  total: number
+  limit: number
+  offset: number
+}
+
+function membersPath(department: Department) {
+  return path + '/' + encodeURIComponent(department.id) + '/members'
+}
+
+export async function listDepartmentMembers(department: Department, offset: number, signal: AbortSignal) {
+  const response = await apiRequest(`${membersPath(department)}?limit=${ORG_PAGE_SIZE}&offset=${offset}`, {
+    credentials: 'include', signal,
+  })
+  await ensureOk(response, 'Unable to load department employees.')
+  const page: DepartmentMemberPage = await response.json()
+  if (page.organization_id !== department.organization_id || page.department_id !== department.id) {
+    throw new OrgApiError(403, changedWorkspace)
+  }
+  return page
+}
+
+export async function removeDepartmentEmployee(department: Department, userId: string) {
+  const response = await apiRequest(membersPath(department) + '/' + encodeURIComponent(userId), {
+    method: 'DELETE', credentials: 'include',
+  })
+  await ensureOk(response, 'Unable to remove the employee from this department.')
 }
 
 function managersPath(department: Department) {

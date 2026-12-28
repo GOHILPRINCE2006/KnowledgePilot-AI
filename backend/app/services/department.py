@@ -1,16 +1,70 @@
 import uuid
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.department import Department
+from app.models.department import Department, DepartmentMembership
 from app.models.organization import OrganizationMembership, OrganizationRole
 from app.models.user import User
 
 
 class DuplicateDepartmentName(Exception):
     """The organization already has a department with this name."""
+
+
+def _employees(department: Department):
+    # Department links can outlive role changes. Use the current organization role.
+    return (
+        select(
+            DepartmentMembership.user_id, User.full_name, User.email,
+            OrganizationMembership.role, DepartmentMembership.joined_at,
+        )
+        .select_from(DepartmentMembership)
+        .join(OrganizationMembership, and_(
+            OrganizationMembership.organization_id == DepartmentMembership.organization_id,
+            OrganizationMembership.user_id == DepartmentMembership.user_id,
+        ))
+        .join(OrganizationMembership.user)
+        .where(
+            DepartmentMembership.organization_id == department.organization_id,
+            DepartmentMembership.department_id == department.id,
+            OrganizationMembership.role == OrganizationRole.EMPLOYEE,
+        )
+    )
+
+
+def list_department_members(db: Session, department: Department, *, limit: int, offset: int):
+    query = _employees(department)
+    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    items = db.execute(
+        query.order_by(func.lower(User.full_name), User.id).limit(limit).offset(offset)
+    ).all()
+    return items, total or 0
+
+
+def get_employee_membership(db: Session, department: Department, user_id: uuid.UUID):
+    if not department.is_active:
+        return None
+    return db.execute(_employees(department).where(DepartmentMembership.user_id == user_id)).one_or_none()
+
+
+def remove_department_employee(db: Session, department: Department, user_id: uuid.UUID) -> bool:
+    # Lock the role and the link together so a concurrent promotion cannot be removed.
+    target = db.execute(
+        _employees(department)
+        .where(DepartmentMembership.user_id == user_id)
+        .with_for_update(of=[OrganizationMembership, DepartmentMembership])
+    ).one_or_none()
+    if target is None:
+        return False
+    db.execute(delete(DepartmentMembership).where(
+        DepartmentMembership.organization_id == department.organization_id,
+        DepartmentMembership.department_id == department.id,
+        DepartmentMembership.user_id == user_id,
+    ))
+    db.commit()
+    return True
 
 
 def get_department(

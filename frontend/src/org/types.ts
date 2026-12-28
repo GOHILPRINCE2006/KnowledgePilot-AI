@@ -16,6 +16,7 @@ export type MemberUserRead = {
 }
 
 export type OrganizationMembershipRead = {
+  has_department_memberships?: boolean | null
   id: string
   organization_id: string
   user_id: string

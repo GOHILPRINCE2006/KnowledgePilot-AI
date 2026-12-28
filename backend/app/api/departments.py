@@ -13,6 +13,8 @@ from app.schemas.department import (
     DepartmentManagerAssignment,
     DepartmentManagerRead,
     DepartmentManagersRead,
+    DepartmentMemberListResponse,
+    DepartmentMemberRead,
     DepartmentRead,
     DepartmentUpdateRequest,
 )
@@ -35,6 +37,60 @@ def _save(db: Session, department: Department) -> DepartmentRead:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A department with this name already exists."
         ) from None
+
+
+def _managed_department(
+    department_id: uuid.UUID,
+    context: OrgContext = Depends(get_current_org_context),
+    db: Session = Depends(get_db),
+) -> Department:
+    department = _lookup(db, context, department_id)
+    # Keep the assignment and department status stable through the roster operation.
+    db.refresh(department, with_for_update={"read": True})
+    db.refresh(context.membership, attribute_names=["role", "managed_department_id", "is_active"],
+               with_for_update={"read": True})
+    if not context.membership.is_active or not context.can_manage_department(department):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot manage this department.")
+    return department
+
+
+@router.get("/{department_id}/members")
+def list_department_members(
+    department: Department = Depends(_managed_department),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> DepartmentMemberListResponse:
+    items, total = service.list_department_members(db, department, limit=limit, offset=offset)
+    return DepartmentMemberListResponse(
+        organization_id=department.organization_id, department_id=department.id,
+        items=[DepartmentMemberRead.model_validate(item) for item in items],
+        total=total, limit=limit, offset=offset,
+    )
+
+
+@router.get("/{department_id}/members/me")
+def read_my_department_membership(
+    department_id: uuid.UUID,
+    context: OrgContext = Depends(get_current_org_context),
+    db: Session = Depends(get_db),
+) -> DepartmentMemberRead:
+    """Read only the signed-in employee's live membership, not the private roster."""
+    department = _lookup(db, context, department_id)
+    member = service.get_employee_membership(db, department, context.user.id)
+    if member is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Department membership not found.")
+    return DepartmentMemberRead.model_validate(member)
+
+
+@router.delete("/{department_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_department_employee(
+    user_id: uuid.UUID,
+    department: Department = Depends(_managed_department),
+    db: Session = Depends(get_db),
+) -> None:
+    if not service.remove_department_employee(db, department, user_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Employee membership not found.")
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)

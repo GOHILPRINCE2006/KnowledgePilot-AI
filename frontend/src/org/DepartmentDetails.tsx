@@ -5,13 +5,14 @@ import { departmentError, getDepartment, type Department } from './departmentApi
 import type { DepartmentAction } from './DepartmentDialog'
 import { DepartmentManagers } from './DepartmentManagers'
 import { DepartmentInvitations } from './DepartmentInvitations'
+import { DepartmentMembers } from './DepartmentMembers'
 
 export function DepartmentStatus({ active }: { active: boolean }) {
   return <StatusBadge label={active ? 'Active' : 'Inactive'} tone={active ? 'approved' : 'neutral'} />
 }
 
-export function DepartmentDetails({ organizationId, departmentId, onAction, canInvite }: {
-  canInvite: boolean
+export function DepartmentDetails({ organizationId, departmentId, onAction, assignedManager }: {
+  assignedManager: boolean
   organizationId: string
   departmentId: string
   onAction?: (action: DepartmentAction) => void
@@ -43,7 +44,10 @@ export function DepartmentDetails({ organizationId, departmentId, onAction, canI
       </dl>
       <DepartmentManagers department={department} owner={Boolean(onAction)}
         onChanged={() => setRevision(value => value + 1)} />
-      {department.is_active && canInvite && <DepartmentInvitations department={department} />}
+      {(onAction || (department.is_active && assignedManager)) && (
+        <DepartmentMembers department={department} />
+      )}
+      {department.is_active && assignedManager && <DepartmentInvitations department={department} />}
       {onAction && (
         <div className="flex flex-wrap gap-2">
           <button className="button-secondary" onClick={() => onAction({ kind: 'edit', department })}>

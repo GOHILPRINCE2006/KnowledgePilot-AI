@@ -4,6 +4,8 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.models.organization import OrganizationRole
+
 # PostgreSQL text columns cannot store NUL characters.
 DepartmentName = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150, pattern=r"^[^\x00]*$")
@@ -70,3 +72,22 @@ class DepartmentManagersRead(BaseModel):
     organization_id: uuid.UUID
     department_id: uuid.UUID
     items: list[DepartmentManagerRead]
+
+
+class DepartmentMemberRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    role: OrganizationRole
+    joined_at: datetime
+
+
+class DepartmentMemberListResponse(BaseModel):
+    organization_id: uuid.UUID
+    department_id: uuid.UUID
+    items: list[DepartmentMemberRead]
+    total: int
+    limit: int
+    offset: int

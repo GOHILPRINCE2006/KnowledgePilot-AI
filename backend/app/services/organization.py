@@ -2,9 +2,10 @@ import uuid
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, with_expression
 
 from app.core.security import hash_password
+from app.models.department import DepartmentMembership
 from app.models.organization import (
     Organization,
     OrganizationMembership,
@@ -358,6 +359,13 @@ def update_organization_status(
     return organization, get_organization_member_count(db, organization.id)
 
 
+def _has_department_memberships():
+    return select(DepartmentMembership.user_id).where(
+        DepartmentMembership.organization_id == OrganizationMembership.organization_id,
+        DepartmentMembership.user_id == OrganizationMembership.user_id,
+    ).exists()
+
+
 def list_organization_members(
     db: Session,
     *,
@@ -397,7 +405,10 @@ def list_organization_members(
     )
 
     items_stmt = (
-        base_stmt.options(joinedload(OrganizationMembership.user))
+        base_stmt.options(
+            joinedload(OrganizationMembership.user),
+            with_expression(OrganizationMembership.has_department_memberships, _has_department_memberships()),
+        )
         .order_by(OrganizationMembership.joined_at.desc())
         .limit(limit)
         .offset(offset)
@@ -552,8 +563,14 @@ def remove_organization_member(
             "Only an organization OWNER can remove an OWNER membership."
         )
 
-    if actor_org_role == OrganizationRole.MANAGER and membership.managed_department_id is not None:
-        raise OrganizationRoleForbiddenError("Only an Owner can unassign a department Manager.")
+    if actor_org_role == OrganizationRole.MANAGER:
+        if membership.role == OrganizationRole.MANAGER:
+            raise OrganizationRoleForbiddenError("Only an Owner can remove a Manager.")
+        # Deleting the parent would cascade to every department, including other teams.
+        if db.scalar(select(_has_department_memberships()).where(OrganizationMembership.id == membership.id)):
+            raise OrganizationRoleForbiddenError(
+                "Remove the employee from your department instead of the organization."
+            )
     db.delete(membership)
     db.commit()
 

@@ -312,6 +312,91 @@ def test_department_invite_rotation_and_owner_control(client, db_session, depart
     assert invalid.status_code == 422 and rotated not in invalid.text
 
 
+def test_department_removal_preserves_other_access_and_history(client, db_session, department_invites):
+    login, actors, first, second, _, send = department_invites
+    employee = actors["employee"]
+    user_id, membership_id = employee.user_id, employee.id
+    email = employee.user.email
+    invitation_ids = []
+    for manager in ("sales", "research"):
+        login(manager)
+        invite = client.post(INVITES, json={"email": email})
+        assert invite.status_code == 201
+        invitation_ids.append(uuid.UUID(invite.json()["id"]))
+        token = _extract_token(send.call_args.args[0])
+        login("employee")
+        assert client.post(ACCEPT, json={"token": token}).status_code == 200
+
+    sales = f"/api/v1/org/departments/{first.id}/members"
+    research = f"/api/v1/org/departments/{second.id}/members"
+    assert client.get(sales + "/me").status_code == 200
+    assert client.get(sales).status_code == 403
+    assert client.delete(f"{sales}/{user_id}").status_code == 403
+    login("sales")
+    listing = client.get(sales).json()
+    assert listing["department_id"] == str(first.id) and listing["total"] == 1
+    row = listing["items"][0]
+    assert row["user_id"] == str(user_id) and row["role"] == "MEMBER"
+    assert row["full_name"] == employee.user.full_name and row["email"] == email
+    assert row["joined_at"] and "password_hash" not in row
+    assert client.get(research).status_code == 403
+    assert client.delete(f"{research}/{user_id}").status_code == 403
+    assert client.delete(f"/api/v1/org/members/{membership_id}").status_code == 403
+    assert client.delete(f"{sales}/{user_id}").status_code == 204
+    assert client.delete(f"{sales}/{user_id}").status_code == 404
+    assert client.get(sales).json()["total"] == 0
+    assert client.delete(f"/api/v1/org/members/{membership_id}").status_code == 403
+
+    db_session.expire_all()
+    assert db_session.get(User, user_id).is_active
+    assert db_session.get(OrganizationMembership, membership_id).is_active
+    assert db_session.get(DepartmentMembership, (first.id, user_id)) is None
+    assert db_session.get(DepartmentMembership, (second.id, user_id)) is not None
+    for key in invitation_ids:
+        assert db_session.get(OrganizationInvitation, key).status == InvitationStatus.ACCEPTED
+    login("employee")
+    assert client.get(sales + "/me").status_code == 404
+    assert client.get(research + "/me").status_code == 200
+    assert client.get("/api/v1/org/auth/me").json()["membership"]["id"] == str(membership_id)
+    login("owner")
+    assert client.get(sales).json()["items"] == []
+    assert client.get(research).json()["total"] == 1
+    assert client.delete(f"{research}/{user_id}").status_code == 204
+    assert db_session.get(OrganizationMembership, membership_id).is_active
+
+
+def test_department_roster_scope_and_protected_roles(client, db_session, department_invites):
+    login, actors, first, _, outside, _ = department_invites
+    path = f"/api/v1/org/departments/{first.id}/members"
+    foreign = f"/api/v1/org/departments/{outside.id}/members"
+    assert client.get(path).status_code == 401
+    assert client.delete(f"{path}/{actors['employee'].user_id}").status_code == 401
+    # Old employee links may survive a promotion. Check the live role, not just the link.
+    for name in ("research", "owner", "employee"):
+        db_session.add(DepartmentMembership(
+            organization_id=first.organization_id, department_id=first.id, user_id=actors[name].user_id,
+        ))
+    actors["research"].managed_department_id = first.id
+    db_session.commit()
+    login("unassigned")
+    assert client.get(path).status_code == 403
+    login("sales")
+    assert client.get(path).json()["total"] == 1
+    for name in ("research", "owner"):
+        assert client.delete(f"{path}/{actors[name].user_id}").status_code == 404
+        assert db_session.get(DepartmentMembership, (first.id, actors[name].user_id)) is not None
+    login("research")
+    assert client.get(path).json()["total"] == 1
+    first.is_active = False
+    db_session.commit()
+    assert client.get(path).status_code == 403
+    assert client.delete(f"{path}/{actors['employee'].user_id}").status_code == 403
+    login("owner")
+    assert client.get(path).status_code == 200
+    assert client.get(foreign).status_code == 404
+    assert client.delete(f"{foreign}/{actors['employee'].user_id}").status_code == 404
+
+
 def test_token_generation_and_constant_time_verification() -> None:
     raw_one, hash_one = generate_invitation_token()
     raw_two, hash_two = generate_invitation_token()

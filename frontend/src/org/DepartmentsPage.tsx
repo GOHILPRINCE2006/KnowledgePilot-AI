@@ -10,7 +10,8 @@ type OrgSession = Extract<Session, { context: 'org' }>
 
 export function DepartmentsPage({ session }: { session: OrgSession }) {
   // A context change must discard the previous list, expanded details and drafts together.
-  const key = [session.organizationId, session.membership.id, session.membership.role].join(':')
+  const key = [session.organizationId, session.membership.id, session.membership.role,
+    session.membership.managedDepartmentId].join(':')
   return <DepartmentDirectory key={key} session={session} />
 }
 
@@ -110,7 +111,7 @@ function DepartmentDirectory({ session }: { session: OrgSession }) {
                   </button>
                   {expanded === item.id && (
                     <DepartmentDetails organizationId={organizationId} departmentId={item.id}
-                      canInvite={session.membership.role === 'ADMIN' && session.membership.managedDepartmentId === item.id}
+                      assignedManager={session.membership.role === 'ADMIN' && session.membership.managedDepartmentId === item.id}
                       onAction={owner ? setAction : undefined} />
                   )}
                 </li>
