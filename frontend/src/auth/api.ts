@@ -8,6 +8,7 @@ export type Credentials = { email: string; password: string; organization_slug?:
 type User = { full_name: string; email: string }
 export type OrgMembershipInfo = {
   id: string
+  managedDepartmentId?: string | null
   userId: string
   role: OrgRole
   joinedAt: string
@@ -95,6 +96,7 @@ export async function getSession(context: Context, signal?: AbortSignal): Promis
     organizationId: data.organization.id,
     membership: {
       id: data.membership.id,
+      managedDepartmentId: data.membership.managed_department_id ?? null,
       userId: data.user.id,
       role: readOrgRole(data.membership.role),
       joinedAt: data.membership.joined_at,

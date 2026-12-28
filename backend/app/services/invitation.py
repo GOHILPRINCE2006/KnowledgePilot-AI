@@ -11,8 +11,10 @@ from app.core.security import (
     hash_invitation_token,
     hash_password,
     PASSWORD_MAX_LENGTH,
+    verify_password,
     verify_invitation_token,
 )
+from app.models.department import Department, DepartmentMembership
 from app.models.organization import (
     Organization,
     OrganizationMembership,
@@ -84,6 +86,7 @@ def _expire_stale_pending_invitations(
     *,
     organization_id: uuid.UUID,
     email: str | None = None,
+    department_id: uuid.UUID | None = None,
 ) -> None:
     now = _now_utc()
     stmt = (
@@ -97,6 +100,8 @@ def _expire_stale_pending_invitations(
     )
     if email is not None:
         stmt = stmt.where(OrganizationInvitation.email == normalize_email(email))
+    if department_id is not None:
+        stmt = stmt.where(OrganizationInvitation.department_id == department_id)
     db.execute(stmt)
 
 
@@ -141,10 +146,59 @@ def _compose_invitation_email(
         to_email=invitation.email,
         organization_name=organization.name,
         inviter_name=inviter_name,
-        role=invitation.role.name.title(),
+        role=invitation.role.name.title() + (
+            f" in {invitation.department.name}" if invitation.department else ""
+        ),
         invitation_url=invitation_url,
         expires_at=invitation.expires_at,
     )
+
+
+def invitation_scope(
+    db: Session, actor: OrganizationMembership, requested: uuid.UUID | None = None,
+) -> uuid.UUID | None:
+    """A Manager's department comes from their membership, never from the request."""
+    check_management_role(actor.role)
+    if actor.role == OrganizationRole.MANAGER:
+        assigned = actor.managed_department_id
+        if assigned is None or (requested is not None and requested != assigned):
+            raise OrganizationRoleForbiddenError("You can invite only into your assigned department.")
+        requested = assigned
+    if requested is not None:
+        _authorize_department(db, actor.organization_id, requested, actor.user_id)
+    return requested
+
+
+def _authorize_department(
+    db: Session, organization_id: uuid.UUID, department_id: uuid.UUID, inviter_id: uuid.UUID | None,
+) -> None:
+    # Recheck the current assignment, including when a recipient consumes an older link.
+    authorized = db.scalar(
+        select(Department.id)
+        .join(OrganizationMembership, OrganizationMembership.organization_id == Department.organization_id)
+        .join(OrganizationMembership.user)
+        .where(
+            Department.id == department_id, Department.organization_id == organization_id,
+            Department.is_active.is_(True), OrganizationMembership.user_id == inviter_id,
+            OrganizationMembership.is_active.is_(True), User.is_active.is_(True),
+            (OrganizationMembership.role == OrganizationRole.OWNER) | (
+                (OrganizationMembership.role == OrganizationRole.MANAGER)
+                & (OrganizationMembership.managed_department_id == Department.id)
+            ),
+        )
+        .with_for_update(read=True)
+    )
+    if authorized is None:
+        raise OrganizationRoleForbiddenError("This department invitation is not authorized.")
+
+
+def _check_invitation_access(
+    db: Session, actor: OrganizationMembership, invitation: OrganizationInvitation,
+) -> None:
+    if actor.role == OrganizationRole.MANAGER:
+        if invitation.department_id is None or invitation.role != OrganizationRole.EMPLOYEE:
+            raise OrganizationRoleForbiddenError("Only an Owner can manage this invitation.")
+        invitation_scope(db, actor, invitation.department_id)
 
 
 def create_invitation(
@@ -154,10 +208,12 @@ def create_invitation(
     inviter: User,
     email: str,
     role: OrganizationRole,
-    actor_org_role: OrganizationRole,
+    actor_membership: OrganizationMembership,
+    department_id: uuid.UUID | None = None,
     enforce_invite_setting: bool = False,
 ) -> tuple[OrganizationInvitation, EmailMessage]:
     """Create a pending organization invitation and prepare its outbound email."""
+    actor_org_role = actor_membership.role
     check_management_role(actor_org_role)
     organization = get_organization_by_id(db, organization_id)
     if organization is None:
@@ -165,10 +221,8 @@ def create_invitation(
     if organization.status != OrganizationStatus.ACTIVE:
         raise OrganizationSuspendedError("Organization is suspended.")
 
-    if actor_org_role == OrganizationRole.MANAGER and role == OrganizationRole.OWNER:
-        raise OrganizationRoleForbiddenError(
-            "Only an organization OWNER can invite users with the OWNER role."
-        )
+    if (actor_org_role == OrganizationRole.MANAGER or department_id is not None) and role != OrganizationRole.EMPLOYEE:
+        raise OrganizationRoleForbiddenError("Department invitations must be for Employees.")
 
     if enforce_invite_setting:
         org_settings = get_or_create_organization_settings(db, organization.id)
@@ -177,6 +231,7 @@ def create_invitation(
                 "Member invitations are currently disabled in organization settings."
             )
 
+    department_id = invitation_scope(db, actor_membership, department_id)
     normalized_email = normalize_email(email)
 
     existing_user = get_user_by_email(db, normalized_email)
@@ -187,27 +242,25 @@ def create_invitation(
                 OrganizationMembership.user_id == existing_user.id,
             )
         )
-        if membership is not None and membership.is_active:
+        if membership is not None and department_id is not None:
+            if membership.role != OrganizationRole.EMPLOYEE or not membership.is_active:
+                raise OrganizationRoleForbiddenError("Only active Employees can join a department.")
+            if db.get(DepartmentMembership, (department_id, existing_user.id)) is not None:
+                raise MembershipAlreadyExistsError("This employee already belongs to this department.")
+        elif membership is not None and membership.is_active:
             raise MembershipAlreadyExistsError(
                 "This user is already an active member of the organization."
             )
-        if (
-            membership is not None
-            and membership.role == OrganizationRole.OWNER
-            and actor_org_role == OrganizationRole.MANAGER
-        ):
-            raise OrganizationRoleForbiddenError(
-                "Only an organization Owner can re-invite an inactive Owner."
-            )
 
     _expire_stale_pending_invitations(
-        db, organization_id=organization.id, email=normalized_email
+        db, organization_id=organization.id, email=normalized_email, department_id=department_id
     )
 
     existing_pending = db.scalar(
         select(OrganizationInvitation).where(
             OrganizationInvitation.organization_id == organization.id,
             OrganizationInvitation.email == normalized_email,
+            OrganizationInvitation.department_id == department_id,
             OrganizationInvitation.status == InvitationStatus.PENDING,
         )
     )
@@ -223,6 +276,7 @@ def create_invitation(
 
     invitation = OrganizationInvitation(
         organization_id=organization.id,
+        department_id=department_id,
         email=normalized_email,
         role=role,
         invited_by=inviter.id,
@@ -253,6 +307,7 @@ def list_organization_invitations(
     db: Session,
     *,
     organization_id: uuid.UUID,
+    department_id: uuid.UUID | None = None,
     status_filter: InvitationStatus | None = None,
     search: str | None = None,
     limit: int = 50,
@@ -262,10 +317,10 @@ def list_organization_invitations(
     if get_organization_by_id(db, organization_id) is None:
         raise OrganizationNotFoundError("Organization not found.")
 
-    _expire_stale_pending_invitations(db, organization_id=organization_id)
-    db.commit()
-
+    _expire_stale_pending_invitations(db, organization_id=organization_id, department_id=department_id)
     filters = [OrganizationInvitation.organization_id == organization_id]
+    if department_id is not None:
+        filters.append(OrganizationInvitation.department_id == department_id)
     if status_filter is not None:
         filters.append(OrganizationInvitation.status == status_filter)
     if search and search.strip():
@@ -283,12 +338,14 @@ def list_organization_invitations(
 
     items_stmt = (
         select(OrganizationInvitation)
+        .options(joinedload(OrganizationInvitation.department))
         .where(*filters)
         .order_by(OrganizationInvitation.created_at.desc())
         .limit(limit)
         .offset(offset)
     )
     items = list(db.scalars(items_stmt).all())
+    db.commit()
     return items, total
 
 
@@ -298,12 +355,13 @@ def resend_invitation(
     organization_id: uuid.UUID,
     invitation_id: uuid.UUID,
     actor: User,
-    actor_org_role: OrganizationRole,
+    actor_membership: OrganizationMembership,
 ) -> tuple[OrganizationInvitation, EmailMessage]:
     """Rotate an invitation token, extend expiration, and prepare a resend email."""
-    check_management_role(actor_org_role)
+    check_management_role(actor_membership.role)
     invitation = db.scalar(
         select(OrganizationInvitation)
+        .with_for_update(of=OrganizationInvitation)
         .options(joinedload(OrganizationInvitation.organization))
         .where(
             OrganizationInvitation.id == invitation_id,
@@ -313,13 +371,12 @@ def resend_invitation(
     if invitation is None:
         raise InvitationNotFoundError("Invitation not found.")
 
-    if (
-        actor_org_role == OrganizationRole.MANAGER
-        and invitation.role == OrganizationRole.OWNER
-    ):
-        raise OrganizationRoleForbiddenError(
-            "Only an organization OWNER can resend an OWNER invitation."
-        )
+    _check_invitation_access(db, actor_membership, invitation)
+    if invitation.department_id and actor_membership.role == OrganizationRole.OWNER:
+        invitation_scope(db, actor_membership, invitation.department_id)
+    settings_row = db.get(OrganizationSettings, organization_id)
+    if settings_row and not settings_row.allow_member_invites:
+        raise OrganizationRoleForbiddenError("Member invitations are currently disabled.")
 
     if invitation.status == InvitationStatus.ACCEPTED:
         raise InvitationAlreadyAcceptedError(
@@ -364,12 +421,12 @@ def revoke_invitation(
     *,
     organization_id: uuid.UUID,
     invitation_id: uuid.UUID,
-    actor_org_role: OrganizationRole,
+    actor_membership: OrganizationMembership,
 ) -> OrganizationInvitation:
     """Revoke a pending or expired invitation."""
-    check_management_role(actor_org_role)
+    check_management_role(actor_membership.role)
     invitation = db.scalar(
-        select(OrganizationInvitation).where(
+        select(OrganizationInvitation).with_for_update().where(
             OrganizationInvitation.id == invitation_id,
             OrganizationInvitation.organization_id == organization_id,
         )
@@ -377,13 +434,7 @@ def revoke_invitation(
     if invitation is None:
         raise InvitationNotFoundError("Invitation not found.")
 
-    if (
-        actor_org_role == OrganizationRole.MANAGER
-        and invitation.role == OrganizationRole.OWNER
-    ):
-        raise OrganizationRoleForbiddenError(
-            "Only an organization OWNER can revoke an OWNER invitation."
-        )
+    _check_invitation_access(db, actor_membership, invitation)
 
     if invitation.status == InvitationStatus.ACCEPTED:
         raise InvitationAlreadyAcceptedError(
@@ -408,6 +459,7 @@ def get_invitation_preview(
         select(OrganizationInvitation)
         .options(joinedload(OrganizationInvitation.organization))
         .where(OrganizationInvitation.invitation_token_hash == token_hash)
+        .with_for_update(of=OrganizationInvitation)
     )
     if invitation is None or not verify_invitation_token(
         token, invitation.invitation_token_hash
@@ -432,6 +484,7 @@ def accept_invitation(
     db: Session,
     *,
     token: str,
+    recipient: User | None,
     full_name: str | None = None,
     password: str | None = None,
 ) -> tuple[User, OrganizationMembership, bool]:
@@ -468,7 +521,15 @@ def accept_invitation(
     if organization.status != OrganizationStatus.ACTIVE:
         raise OrganizationSuspendedError("Organization is suspended.")
 
+    if invitation.department_id is not None:
+        _authorize_department(db, organization.id, invitation.department_id, invitation.invited_by)
+
     existing_user = get_user_by_email(db, invitation.email)
+    if recipient is not None and (existing_user is None or recipient.id != existing_user.id):
+        raise OrganizationRoleForbiddenError("Sign out and use the invited email address.")
+    if existing_user is not None and recipient is None:
+        if not password or not verify_password(password, existing_user.password_hash):
+            raise OrganizationRoleForbiddenError("Verify the invited account to accept this invitation.")
     created_new_account = False
 
     try:
@@ -482,7 +543,11 @@ def accept_invitation(
                     OrganizationMembership.user_id == existing_user.id,
                 ).with_for_update()
             )
-            if existing_membership is not None:
+            if existing_membership is not None and invitation.department_id is not None:
+                if not existing_membership.is_active or existing_membership.role != OrganizationRole.EMPLOYEE:
+                    raise MembershipAlreadyExistsError("This membership is not eligible for the department.")
+                membership = existing_membership
+            elif existing_membership is not None:
                 if existing_membership.is_active:
                     raise MembershipAlreadyExistsError(
                         "You are already an active member of this organization."
@@ -549,9 +614,19 @@ def accept_invitation(
             db.add(membership)
             created_new_account = True
 
+        if invitation.department_id is not None:
+            db.flush()
+            db.add(DepartmentMembership(
+                organization_id=organization.id, department_id=invitation.department_id, user_id=user.id,
+            ))
         invitation.status = InvitationStatus.ACCEPTED
         invitation.accepted_at = now
         db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise MembershipAlreadyExistsError(
+            "The account or membership has changed. Refresh the invitation and try again."
+        ) from exc
     except Exception:
         db.rollback()
         raise

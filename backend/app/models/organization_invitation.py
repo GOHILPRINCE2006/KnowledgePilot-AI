@@ -13,6 +13,7 @@ from app.models.organization import OrganizationRole
 from app.models.user import normalize_email
 
 if TYPE_CHECKING:
+    from app.models.department import Department
     from app.models.organization import Organization
     from app.models.user import User
 
@@ -39,12 +40,21 @@ class OrganizationInvitation(Base):
             "char_length(invitation_token_hash) = 64",
             name="ck_organization_invitations_token_hash_len",
         ),
+        sa.ForeignKeyConstraint(
+            ["organization_id", "department_id"], ["departments.organization_id", "departments.id"],
+            name="fk_invitation_department",
+        ),
+        CheckConstraint("department_id IS NULL OR role = 'MEMBER'", name="ck_department_invite_employee"),
         Index(
             "uq_organization_invitations_pending_org_email",
             "organization_id",
             "email",
             unique=True,
-            postgresql_where=sa.text("status = 'PENDING'"),
+            postgresql_where=sa.text("status = 'PENDING' AND department_id IS NULL"),
+        ),
+        Index(
+            "uq_pending_department_email", "department_id", "email", unique=True,
+            postgresql_where=sa.text("status = 'PENDING' AND department_id IS NOT NULL"),
         ),
     )
 
@@ -59,6 +69,8 @@ class OrganizationInvitation(Base):
         nullable=False,
         index=True,
     )
+    department_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
+    department: Mapped["Department | None"] = relationship(viewonly=True)
     email: Mapped[str] = mapped_column(
         String(320),
         nullable=False,
@@ -129,6 +141,10 @@ class OrganizationInvitation(Base):
 
     organization: Mapped["Organization"] = relationship()
     inviter: Mapped["User | None"] = relationship(foreign_keys=[invited_by])
+
+    @property
+    def department_name(self) -> str | None:
+        return self.department.name if self.department else None
 
     @validates("email")
     def _validate_email(self, _key: str, value: str) -> str:

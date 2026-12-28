@@ -42,12 +42,12 @@ it('shows Employees their role without management controls or restricted request
   expect(request).not.toHaveBeenCalled()
 })
 
-it.each(['OWNER', 'ADMIN'] as const)('%s can invite an Employee with the MEMBER API value', async role => {
+it('Owner can invite an Employee with the MEMBER API value', async () => {
   const request = vi.fn(async (_url: string, options: RequestInit) =>
     Response.json(options.method === 'POST' ? JSON.parse(String(options.body)) : { items: [], total: 0 }),
   )
   vi.stubGlobal('fetch', request)
-  render(<InvitationsPage session={session(role)} />)
+  render(<InvitationsPage session={session('OWNER')} />)
   fireEvent.click((await screen.findAllByText('Invite Member'))[0])
   const select = screen.getByRole('combobox')
   expect(within(select).getByText('Employee').getAttribute('value')).toBe('MEMBER')

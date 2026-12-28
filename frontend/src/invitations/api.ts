@@ -4,6 +4,7 @@ import type { InvitationStatus } from '../org/types'
 
 export type InvitationPreview = {
   organization_name: string
+  department_name: string | null
   organization_slug: string
   email: string
   role: OrgRole
@@ -36,8 +37,11 @@ export async function previewInvitation(
   token: string,
   signal?: AbortSignal,
 ): Promise<InvitationPreview> {
-  const response = await apiRequest(`/invitations/${encodeURIComponent(token)}`, {
-    method: 'GET',
+  const response = await apiRequest('/invitations/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+    referrerPolicy: 'no-referrer',
     credentials: 'omit',
     signal,
   })
@@ -64,7 +68,8 @@ export async function acceptInvitation(payload: {
 
   const response = await apiRequest('/invitations/accept', {
     method: 'POST',
-    credentials: 'omit',
+    credentials: 'include',
+    referrerPolicy: 'no-referrer',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })

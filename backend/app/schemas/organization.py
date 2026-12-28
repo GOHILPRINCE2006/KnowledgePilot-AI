@@ -242,6 +242,7 @@ class OrganizationMembershipRead(BaseModel):
     organization_id: uuid.UUID
     user_id: uuid.UUID
     role: OrganizationRole
+    managed_department_id: uuid.UUID | None
     invited_by: uuid.UUID | None
     joined_at: datetime
     is_active: bool

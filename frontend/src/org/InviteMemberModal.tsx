@@ -6,11 +6,13 @@ import type { InvitableRole } from './types'
 const EMAIL_RE = /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/
 
 export function InviteMemberModal({
+  departmentName,
   open,
   busy,
   onClose,
   onSubmit,
 }: {
+  departmentName?: string
   open: boolean
   busy: boolean
   onClose: () => void
@@ -35,7 +37,7 @@ export function InviteMemberModal({
       return
     }
     setError('')
-    const result = await onSubmit(normalized, role)
+    const result = await onSubmit(normalized, departmentName ? 'MEMBER' : role)
     if (result.ok) {
       resetAndClose()
     } else if (result.error) {
@@ -46,8 +48,10 @@ export function InviteMemberModal({
   return (
     <ConfirmModal
       open={open}
-      title="Invite member"
-      description="Send an email invitation to join your organization workspace."
+      title={departmentName ? 'Invite Employee' : 'Invite member'}
+      description={departmentName
+        ? `Send an invitation to join ${departmentName} as an Employee.`
+        : 'Send an email invitation to join your organization workspace.'}
       confirmLabel={busy ? 'Sending…' : 'Send invitation'}
       busy={busy}
       onCancel={() => {
@@ -83,7 +87,7 @@ export function InviteMemberModal({
             }}
           />
         </div>
-        <div>
+        {!departmentName && <div>
           <label htmlFor="invite-role" className="mb-1.5 block text-sm font-medium">
             Role
           </label>
@@ -97,7 +101,7 @@ export function InviteMemberModal({
             <option value="MEMBER">{orgRoleLabels.MEMBER}</option>
             <option value="ADMIN">{orgRoleLabels.ADMIN}</option>
           </select>
-        </div>
+        </div>}
         {error && (
           <p className="rounded-control border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800" role="alert">
             {error}

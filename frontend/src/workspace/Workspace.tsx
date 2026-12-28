@@ -219,7 +219,8 @@ export function Workspace({ session, signOutButton, passwordForm }: {
           ) : page?.id === 'members' ? (
             <MembersPage session={session} />
           ) : page?.id === 'invitations' ? (
-            <InvitationsPage session={session} />
+            <InvitationsPage session={session}
+              key={[session.membership.id, session.membership.role, session.membership.managedDepartmentId].join(':')} />
           ) : page?.id === 'departments' ? (
             <DepartmentsPage session={session} />
           ) : page?.id === 'settings' ? (

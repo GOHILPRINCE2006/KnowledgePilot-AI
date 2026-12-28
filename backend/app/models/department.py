@@ -35,3 +35,26 @@ class Department(Base):
         sa.CheckConstraint("name = btrim(name) AND name <> ''", name="ck_departments_name"),
         sa.Index("uq_departments_org_name", organization_id, sa.func.lower(name), unique=True),
     )
+
+
+class DepartmentMembership(Base):
+    """One independent department link per organization member and department."""
+
+    __tablename__ = "department_memberships"
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["organization_id", "department_id"], ["departments.organization_id", "departments.id"],
+            ondelete="CASCADE", name="fk_department_membership_department",
+        ),
+        sa.ForeignKeyConstraint(
+            ["organization_id", "user_id"],
+            ["organization_memberships.organization_id", "organization_memberships.user_id"],
+            ondelete="CASCADE", name="fk_department_membership_member",
+        ),
+        sa.Index("ix_department_membership_member", "organization_id", "user_id"),
+    )
+
+    department_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    organization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    joined_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), server_default=sa.func.now())

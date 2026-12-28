@@ -54,7 +54,7 @@ function ReadOnlyInvitationsView({
       <div className="notice-banner notice-info" role="status">
         <Icon name="shield" size={18} />
         <span>
-          Only organization Owners and Managers can view, send, resend, or revoke invitations.
+          Only Owners and Managers with an assigned department can manage invitations.
         </span>
       </div>
       <section className="card empty-state">
@@ -74,7 +74,8 @@ export function InvitationsPage({
   session: Extract<Session, { context: 'org' }>
 }) {
   const actorRole = session.membership.role
-  const canManage = canManageOrganization(actorRole)
+  const departmentId = session.membership.managedDepartmentId ?? undefined
+  const canManage = canManageOrganization(actorRole) && (actorRole === 'OWNER' || Boolean(departmentId))
   const {
     items,
     memberNames,
@@ -96,7 +97,7 @@ export function InvitationsPage({
     sendInvite,
     handleResend,
     handleRevoke,
-  } = useInvitations(canManage)
+  } = useInvitations(canManage, departmentId)
 
   const [inviteOpen, setInviteOpen] = useState(false)
   const [revokeTarget, setRevokeTarget] = useState<InvitationRead | null>(null)
@@ -144,14 +145,14 @@ export function InvitationsPage({
             <Icon name="refresh" size={16} />
             Refresh
           </button>
-          <button
+          {actorRole === 'OWNER' ? <button
             type="button"
             className="button"
             onClick={() => setInviteOpen(true)}
           >
             <Icon name="plus" size={16} />
             Invite Member
-          </button>
+          </button> : <a className="button" href="/org/departments">Go to departments</a>}
         </div>
       </div>
 
@@ -231,7 +232,7 @@ export function InvitationsPage({
               >
                 Clear filters
               </button>
-            ) : (
+            ) : actorRole === 'OWNER' && (
               <button
                 type="button"
                 className="button mt-5"
@@ -268,6 +269,9 @@ export function InvitationsPage({
                       <tr key={invitation.id}>
                         <td className="font-medium wrap-anywhere text-ink">
                           {invitation.email}
+                          {invitation.department_name && (
+                            <p className="mt-1 text-xs text-muted">{invitation.department_name}</p>
+                          )}
                         </td>
                         <td>
                           <StatusBadge
@@ -335,6 +339,9 @@ export function InvitationsPage({
                         <p className="truncate font-semibold text-ink">
                           {invitation.email}
                         </p>
+                        {invitation.department_name && (
+                          <p className="mt-1 wrap-anywhere text-xs text-muted">{invitation.department_name}</p>
+                        )}
                         <div className="mt-1.5 flex flex-wrap items-center gap-2">
                           <StatusBadge
                             label={orgRoleLabels[invitation.role]}
@@ -412,12 +419,12 @@ export function InvitationsPage({
         )}
       </section>
 
-      <InviteMemberModal
+      {actorRole === 'OWNER' && <InviteMemberModal
         open={inviteOpen}
         busy={inviting}
         onClose={() => setInviteOpen(false)}
         onSubmit={sendInvite}
-      />
+      />}
 
       <ConfirmModal
         open={revokeTarget !== null}

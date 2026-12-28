@@ -19,6 +19,7 @@ from app.core.security import (
 )
 from app.db.session import get_db, get_engine
 from app.main import app
+from app.models.department import Department, DepartmentMembership
 from app.models.organization import Organization, OrganizationMembership, OrganizationRole
 from app.models.organization_invitation import (
     InvitationStatus,
@@ -144,8 +145,11 @@ def test_manager_cannot_replace_inactive_owner_with_employee(
         )
         for name in ("Manager", "Owner")
     ]
+    department = Department(organization=org, name="Research")
+    db_session.add(department)
+    db_session.flush()
     db_session.add(OrganizationMembership(
-        organization=org, user=manager, role=OrganizationRole.MANAGER,
+        organization=org, user=manager, role=OrganizationRole.MANAGER, managed_department_id=department.id,
     ))
     db_session.commit()
     _org_login(client, manager.email, password, org.slug)
@@ -161,10 +165,151 @@ def test_manager_cannot_replace_inactive_owner_with_employee(
     )
     db_session.add(membership)
     db_session.commit()
-    assert client.post("/api/v1/invitations/accept", json={"token": token}).status_code == 409
+    client.cookies.clear()
+    assert client.post("/api/v1/invitations/accept", json={"token": token, "password": password}).status_code == 409
+    _org_login(client, manager.email, password, org.slug)
     db_session.refresh(membership)
     assert not membership.is_active and membership.role == OrganizationRole.OWNER
     assert client.post("/api/v1/org/invitations", json={"email": owner.email}).status_code == 403
+
+
+INVITES = "/api/v1/org/invitations"
+ACCEPT = "/api/v1/invitations/accept"
+
+
+@pytest.fixture()
+def department_invites(client, db_session):
+    suffix = uuid.uuid4().hex[:8]
+    org = Organization(name="Acme", slug=f"acme-{suffix}")
+    foreign = Organization(name="Beta", slug=f"beta-{suffix}")
+    first, second, outside = [
+        Department(organization=tenant, name=name)
+        for tenant, name in ((org, "Sales"), (org, "Research"), (foreign, "Sales"))
+    ]
+    db_session.add_all([first, second, outside])
+    db_session.flush()
+    password = "ExamplePassword!2026"
+    actors = {}
+    for name, role, dept in (
+        ("sales", OrganizationRole.MANAGER, first),
+        ("research", OrganizationRole.MANAGER, second),
+        ("unassigned", OrganizationRole.MANAGER, None),
+        ("employee", OrganizationRole.EMPLOYEE, None),
+        ("owner", OrganizationRole.OWNER, None),
+    ):
+        user = _create_user(db_session, role=PlatformRole.NONE, full_name=name,
+                            email=f"{name}.{suffix}@example.com", password=password)
+        actors[name] = OrganizationMembership(
+            organization=org, user=user, role=role, managed_department_id=dept.id if dept else None,
+        )
+        db_session.add(actors[name])
+    db_session.commit()
+
+    def login(name):
+        client.cookies.clear()
+        _org_login(client, actors[name].user.email, password, org.slug)
+
+    with patch("app.api.org.send_email_in_background") as send:
+        yield login, actors, first, second, outside, send
+
+
+def test_department_invite_onboarding_and_additional_department(client, db_session, department_invites):
+    login, actors, first, second, _, send = department_invites
+    email = f"hire-{uuid.uuid4().hex}@example.com"
+    login("sales")
+    created = client.post(INVITES, json={"email": email})
+    assert created.status_code == 201
+    assert created.json()["department_id"] == str(first.id)
+    assert created.json()["department_name"] == "Sales"
+    assert created.json()["role"] == "MEMBER"
+    assert "token" not in created.text
+    token = _extract_token(send.call_args.args[0])
+    assert client.post(INVITES, json={"email": email}).status_code == 409
+    assert client.post(INVITES, json={"email": actors["employee"].user.email}).status_code == 201
+    assert client.get(INVITES, params={"status": "PENDING"}).json()["total"] == 2
+    login("research")
+    assert client.get(INVITES).json()["total"] == 0
+    assert client.post(INVITES, json={"email": email}).status_code == 201
+    second_token = _extract_token(send.call_args.args[0])
+    client.cookies.clear()
+    preview = client.post("/api/v1/invitations/preview", json={"token": token}).json()
+    assert preview["department_name"] == "Sales" and preview["organization_name"] == "Acme"
+    password = "NewEmployee!2026"
+    payload = {"token": token, "full_name": "New Hire", "password": password}
+    joined = client.post(ACCEPT, json=payload)
+    assert joined.status_code == 200 and joined.json()["created_new_account"]
+    member = joined.json()["membership"]
+    assert member["role"] == "MEMBER"
+    assert client.post(ACCEPT, json=payload).status_code == 409
+    assert client.post(ACCEPT, json={"token": second_token}).status_code == 403
+    login("employee")
+    assert client.post(ACCEPT, json={"token": second_token}).status_code == 403
+    client.cookies.clear()
+    _org_login(client, email, password, first.organization.slug)
+    result = client.post(ACCEPT, json={"token": second_token})
+    assert result.status_code == 200 and not result.json()["created_new_account"]
+    assert result.json()["membership"]["id"] == member["id"]
+    uid = uuid.UUID(member["user_id"])
+    assert set(db_session.scalars(select(DepartmentMembership.department_id).where(
+        DepartmentMembership.user_id == uid
+    ))) == {first.id, second.id}
+    assert db_session.scalar(select(func.count(User.id)).where(User.email == email)) == 1
+    login("sales")
+    assert client.post(INVITES, json={"email": email}).status_code == 409
+
+
+def test_department_invitation_scope_and_token_safety(client, db_session, department_invites):
+    login, actors, first, second, outside, send = department_invites
+    email = actors["employee"].user.email
+    for actor in ("unassigned", "employee"):
+        login(actor)
+        assert client.post(INVITES, json={"email": email}).status_code == 403
+    login("sales")
+    for dept in (second, outside):
+        assert client.post(INVITES, json={"email": email, "department_id": str(dept.id)}).status_code == 403
+        assert client.get(INVITES, params={"department_id": str(dept.id)}).status_code == 403
+    for role in ("ADMIN", "OWNER"):
+        assert client.post(INVITES, json={"email": email, "role": role}).status_code == 403
+    for actor in ("research", "owner"):
+        assert client.post(INVITES, json={"email": actors[actor].user.email}).status_code == 403
+    send.assert_not_called()
+    created = client.post(INVITES, json={"email": email, "department_id": str(first.id)}).json()
+    token = _extract_token(send.call_args.args[0])
+    login("research")
+    for action in ("resend", "revoke"):
+        assert client.post(f"{INVITES}/{created['id']}/{action}").status_code == 403
+    login("employee")
+    assert client.post(ACCEPT, json={"token": "invalid-token-long-enough"}).status_code == 404
+    actors["sales"].managed_department_id = None
+    db_session.commit()
+    assert client.post(ACCEPT, json={"token": token}).status_code == 403
+    actors["sales"].managed_department_id = first.id
+    row = db_session.get(OrganizationInvitation, uuid.UUID(created["id"]))
+    row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    db_session.commit()
+    assert client.post(ACCEPT, json={"token": token}).status_code == 410
+    assert db_session.get(DepartmentMembership, (first.id, actors["employee"].user_id)) is None
+
+
+def test_department_invite_rotation_and_owner_control(client, db_session, department_invites):
+    login, actors, first, _, _, send = department_invites
+    login("sales")
+    employee = actors["employee"]
+    invite = client.post(INVITES, json={"email": employee.user.email}).json()
+    initial = _extract_token(send.call_args.args[0])
+    url = f"{INVITES}/{invite['id']}"
+    assert client.post(url + "/resend").status_code == 200
+    rotated = _extract_token(send.call_args.args[0])
+    assert rotated != initial
+    assert client.post("/api/v1/invitations/preview", json={"token": initial}).status_code == 404
+    login("owner")
+    assert client.get(INVITES).json()["items"][0]["department_name"] == first.name
+    assert client.post(url + "/revoke").status_code == 200
+    login("employee")
+    assert client.post(ACCEPT, json={"token": rotated}).status_code == 410
+    assert db_session.get(DepartmentMembership, (first.id, employee.user_id)) is None
+    invalid = client.post(ACCEPT, json={"token": rotated, "email": "other@example.com"})
+    assert invalid.status_code == 422 and rotated not in invalid.text
 
 
 def test_token_generation_and_constant_time_verification() -> None:
@@ -471,7 +616,7 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
     )
     assert replay_resp.status_code == 409
 
-    # Existing user flow: Org A ADMIN invites existing Beta user as ADMIN.
+    # Only an Owner can invite an existing Beta user as a Manager.
     _org_login(client, admin_a_email, admin_a_pw, org_a["slug"])
     # Org ADMIN cannot invite with OWNER role (403).
     assert (
@@ -482,6 +627,9 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
         == 403
     )
 
+    assert client.post(INVITES, json={"email": existing_email, "role": "ADMIN"}).status_code == 403
+    client.cookies.clear()
+    _org_login(client, owner_a_email, owner_a_pw, org_a["slug"])
     with patch(
         "app.api.org.send_email_in_background",
         side_effect=sent_emails.append,
@@ -500,7 +648,8 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
     assert exist_preview.status_code == 200
     assert exist_preview.json()["requires_account_setup"] is False
 
-    # Existing user accepts without providing password -> reuses existing User record.
+    # Existing user proves identity using their existing workspace session.
+    _org_login(client, existing_email, existing_pw, org_b["slug"])
     exist_accept = client.post(
         "/api/v1/invitations/accept",
         json={"token": exist_token},

@@ -110,6 +110,7 @@ function DepartmentDirectory({ session }: { session: OrgSession }) {
                   </button>
                   {expanded === item.id && (
                     <DepartmentDetails organizationId={organizationId} departmentId={item.id}
+                      canInvite={session.membership.role === 'ADMIN' && session.membership.managedDepartmentId === item.id}
                       onAction={owner ? setAction : undefined} />
                   )}
                 </li>

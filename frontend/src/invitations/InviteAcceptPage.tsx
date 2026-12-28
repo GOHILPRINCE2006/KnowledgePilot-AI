@@ -20,6 +20,12 @@ function InvitationSummary({ preview }: { preview: InvitationPreview }) {
         <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Organization</dt>
         <dd className="mt-1 font-semibold text-ink">{preview.organization_name}</dd>
       </div>
+      {preview.department_name && (
+        <div>
+          <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Department</dt>
+          <dd className="mt-1 wrap-anywhere font-semibold text-ink">{preview.department_name}</dd>
+        </div>
+      )}
       <div>
         <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Role</dt>
         <dd className="mt-1">
@@ -185,7 +191,9 @@ export function InviteAcceptPage({ token }: { token: string }) {
             </div>
             <h1>Welcome to {preview?.organization_name ?? 'the workspace'}</h1>
             <p className="mt-3 text-base text-muted">
-              {createdNewAccount
+              {preview?.department_name
+                ? `You joined ${preview.department_name} as an Employee.`
+                : createdNewAccount
                 ? 'Your account has been created and your membership is now active.'
                 : 'Your membership is now active. You can open the workspace with your existing account.'}
             </p>
@@ -411,16 +419,6 @@ export function InviteAcceptPage({ token }: { token: string }) {
                   {busy ? 'Signing in & accepting…' : 'Sign in & accept invitation'}
                   {!busy && <Icon name="arrow" size={18} />}
                 </button>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    void acceptAsExistingUser()
-                  }}
-                >
-                  Accept without signing in first
-                </button>
               </form>
             ) : (
               <div className="grid gap-3">
@@ -436,16 +434,6 @@ export function InviteAcceptPage({ token }: { token: string }) {
                 >
                   Sign in to accept invitation
                   <Icon name="arrow" size={18} />
-                </button>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busy}
-                  onClick={() => {
-                    void acceptAsExistingUser()
-                  }}
-                >
-                  {busy ? 'Accepting invitation…' : 'Accept invitation directly'}
                 </button>
               </div>
             )}

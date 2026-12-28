@@ -37,6 +37,8 @@ export type OrganizationMemberListResponse = {
 export type InvitationRead = {
   id: string
   organization_id: string
+  department_id: string | null
+  department_name: string | null
   email: string
   role: OrgRole
   invited_by: string | null

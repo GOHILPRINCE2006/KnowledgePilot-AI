@@ -162,7 +162,7 @@ export function useMembers(enabled: boolean) {
   }
 }
 
-export function useInvitations(enabled: boolean) {
+export function useInvitations(enabled: boolean, departmentId?: string, pendingOnly = false) {
   const [items, setItems] = useState<InvitationRead[]>([])
   const [memberNames, setMemberNames] = useState<Record<string, string>>({})
   const [total, setTotal] = useState(0)
@@ -188,17 +188,21 @@ export function useInvitations(enabled: boolean) {
       try {
         const [invResult, memResult] = await Promise.all([
           listInvitations({
-            status: statusFilter,
+            departmentId,
+            status: pendingOnly ? 'PENDING' : statusFilter,
             search,
             limit: ORG_PAGE_SIZE,
             offset,
             signal: controller.signal,
           }),
-          listMembers({ limit: 100, offset: 0, signal: controller.signal }).catch(
+          pendingOnly ? null : listMembers({ limit: 100, offset: 0, signal: controller.signal }).catch(
             () => null,
           ),
         ])
         if (!active) return
+        if (departmentId && invResult.items.some(item => item.department_id !== departmentId)) {
+          throw new OrgApiError(403, 'Your department assignment has changed. Refresh the page.')
+        }
         setItems(invResult.items)
         setTotal(invResult.total)
         if (memResult) {
@@ -225,7 +229,7 @@ export function useInvitations(enabled: boolean) {
       active = false
       controller.abort()
     }
-  }, [enabled, statusFilter, search, offset, reloadTick])
+  }, [enabled, departmentId, pendingOnly, statusFilter, search, offset, reloadTick])
 
   const reload = useCallback(() => {
     setReloadTick(tick => tick + 1)
@@ -248,7 +252,11 @@ export function useInvitations(enabled: boolean) {
       setActionError('')
       setActionNotice('')
       try {
-        const created = await createInvitation({ email, role })
+        const created = await createInvitation({ email, role, department_id: departmentId })
+        if (departmentId && created.department_id !== departmentId) {
+          throw new OrgApiError(403, 'Your department assignment has changed. Refresh the page.')
+        }
+        setOffset(0)
         setActionNotice(`Invitation sent to ${created.email} as ${orgRoleLabels[created.role]}.`)
         setReloadTick(tick => tick + 1)
         return { ok: true }
@@ -264,7 +272,7 @@ export function useInvitations(enabled: boolean) {
         setInviting(false)
       }
     },
-    [inviting],
+    [inviting, departmentId],
   )
 
   const handleResend = useCallback(

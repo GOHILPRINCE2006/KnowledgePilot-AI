@@ -110,6 +110,7 @@ export async function removeMember(membershipId: string): Promise<void> {
 }
 
 export async function listInvitations(params: {
+  departmentId?: string
   status?: InvitationStatus
   search?: string
   limit: number
@@ -121,6 +122,7 @@ export async function listInvitations(params: {
     offset: String(params.offset),
   })
   if (params.status) query.set('status', params.status)
+  if (params.departmentId) query.set('department_id', params.departmentId)
   if (params.search?.trim()) query.set('search', params.search.trim())
 
   const response = await apiRequest(`/org/invitations?${query.toString()}`, {
@@ -135,6 +137,7 @@ export async function listInvitations(params: {
 export async function createInvitation(payload: {
   email: string
   role: InvitableRole
+  department_id?: string
 }): Promise<InvitationRead> {
   const response = await apiRequest('/org/invitations', {
     method: 'POST',

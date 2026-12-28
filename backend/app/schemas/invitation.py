@@ -16,6 +16,7 @@ class InvitationCreateRequest(BaseModel):
 
     email: EmailStr
     role: OrganizationRole = OrganizationRole.EMPLOYEE
+    department_id: uuid.UUID | None = None
 
 
 class InvitationRead(BaseModel):
@@ -25,6 +26,8 @@ class InvitationRead(BaseModel):
 
     id: uuid.UUID
     organization_id: uuid.UUID
+    department_id: uuid.UUID | None
+    department_name: str | None
     email: EmailStr
     role: OrganizationRole
     invited_by: uuid.UUID | None
@@ -49,6 +52,7 @@ class InvitationPreviewResponse(BaseModel):
     """Public metadata returned when a recipient opens an invitation link."""
 
     organization_name: str
+    department_name: str | None
     organization_slug: str
     email: EmailStr
     role: OrganizationRole

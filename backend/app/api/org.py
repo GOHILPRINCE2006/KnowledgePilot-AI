@@ -55,6 +55,7 @@ from app.services.invitation import (
     InvitationNotFoundError,
     InvitationRevokedError,
     InvitationsDisabledError,
+    invitation_scope,
     list_organization_invitations,
     resend_invitation,
     revoke_invitation,
@@ -384,7 +385,8 @@ def invite_own_organization_member(
             inviter=org_context.user,
             email=payload.email,
             role=payload.role,
-            actor_org_role=org_context.membership.role,
+            actor_membership=org_context.membership,
+            department_id=payload.department_id,
             enforce_invite_setting=True,
         )
     except (OrganizationRoleForbiddenError, InvitationsDisabledError, OrganizationSuspendedError) as exc:
@@ -409,6 +411,7 @@ def invite_own_organization_member(
 
 @router.get("/invitations", response_model=InvitationListResponse)
 def list_own_organization_invitations(
+    department_id: uuid.UUID | None = Query(default=None),
     status_filter: InvitationStatus | None = Query(default=None, alias="status"),
     search: str | None = Query(default=None, max_length=150),
     limit: int = Query(default=50, ge=1, le=100),
@@ -421,11 +424,14 @@ def list_own_organization_invitations(
         invitations, total = list_organization_invitations(
             db,
             organization_id=org_context.organization.id,
+            department_id=invitation_scope(db, org_context.membership, department_id),
             status_filter=status_filter,
             search=search,
             limit=limit,
             offset=offset,
         )
+    except OrganizationRoleForbiddenError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     except OrganizationNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -457,7 +463,7 @@ def resend_own_organization_invitation(
             organization_id=org_context.organization.id,
             invitation_id=invitation_id,
             actor=org_context.user,
-            actor_org_role=org_context.membership.role,
+            actor_membership=org_context.membership,
         )
     except (OrganizationRoleForbiddenError, OrganizationSuspendedError) as exc:
         raise HTTPException(
@@ -498,7 +504,7 @@ def revoke_own_organization_invitation(
             db,
             organization_id=org_context.organization.id,
             invitation_id=invitation_id,
-            actor_org_role=org_context.membership.role,
+            actor_membership=org_context.membership,
         )
     except OrganizationRoleForbiddenError as exc:
         raise HTTPException(

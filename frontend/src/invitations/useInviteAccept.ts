@@ -130,7 +130,7 @@ export function useInviteAccept(token: string) {
         setPhase('invalid')
         return
       }
-      if (failure.status === 409) {
+      if (failure.status === 409 && failure.message.includes('already been accepted')) {
         setMessage(failure.message)
         setPhase('already_accepted')
         return
@@ -217,12 +217,17 @@ export function useInviteAccept(token: string) {
         email: preview.email,
         password: signInPassword,
         organization_slug: needsSlug ? signInSlug.trim() : undefined,
+      }).catch(failure => {
+        // An existing account without a workspace cannot establish an org
+        // session yet. The acceptance endpoint can verify its password directly.
+        if (failure instanceof AuthError && failure.status === 403 && !signedInEmail) return null
+        throw failure
       })
       setSignInPassword('')
-      if (session.context === 'org') {
+      if (session?.context === 'org') {
         setSignedInEmail(session.user.email)
       }
-      const result = await acceptInvitation({ token })
+      const result = await acceptInvitation({ token, password: session ? undefined : signInPassword })
       setCreatedNewAccount(result.created_new_account)
       setMessage(result.message)
       setPhase('success')

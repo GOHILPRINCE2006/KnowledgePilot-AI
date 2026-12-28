@@ -4,12 +4,14 @@ import { StatusBadge } from '../components/StatusBadge'
 import { departmentError, getDepartment, type Department } from './departmentApi'
 import type { DepartmentAction } from './DepartmentDialog'
 import { DepartmentManagers } from './DepartmentManagers'
+import { DepartmentInvitations } from './DepartmentInvitations'
 
 export function DepartmentStatus({ active }: { active: boolean }) {
   return <StatusBadge label={active ? 'Active' : 'Inactive'} tone={active ? 'approved' : 'neutral'} />
 }
 
-export function DepartmentDetails({ organizationId, departmentId, onAction }: {
+export function DepartmentDetails({ organizationId, departmentId, onAction, canInvite }: {
+  canInvite: boolean
   organizationId: string
   departmentId: string
   onAction?: (action: DepartmentAction) => void
@@ -41,6 +43,7 @@ export function DepartmentDetails({ organizationId, departmentId, onAction }: {
       </dl>
       <DepartmentManagers department={department} owner={Boolean(onAction)}
         onChanged={() => setRevision(value => value + 1)} />
+      {department.is_active && canInvite && <DepartmentInvitations department={department} />}
       {onAction && (
         <div className="flex flex-wrap gap-2">
           <button className="button-secondary" onClick={() => onAction({ kind: 'edit', department })}>
