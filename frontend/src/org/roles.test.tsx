@@ -13,6 +13,7 @@ const joinedAt = '2026-01-01T00:00:00Z'
 const session = (role: OrgRole) => ({
   context: 'org' as const,
   organization: 'Acme',
+  organizationId: 'acme',
   membership: { id: 'self', userId: 'self', role, joinedAt },
   user: { full_name: 'Sam Lee', email: 'sam@example.com' },
 })

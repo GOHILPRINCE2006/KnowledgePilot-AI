@@ -4,6 +4,7 @@ import { Brand } from '../Brand'
 import type { Session } from '../auth/api'
 import { MembersPage } from '../org/MembersPage'
 import { InvitationsPage } from '../org/InvitationsPage'
+import { DepartmentsPage } from '../org/DepartmentsPage'
 import '../applications/applications.css'
 import landscape from './landscape.svg'
 import folder from './folder.svg'
@@ -13,6 +14,7 @@ const pages = [
   { id: 'documents', title: 'Documents', description: 'Browse shared files' },
   { id: 'members', title: 'Members', description: 'View your team' },
   { id: 'invitations', title: 'Invitations', description: 'Review team invites' },
+  { id: 'departments', title: 'Departments', description: 'Browse organization departments' },
   { id: 'settings', title: 'Settings', description: 'Organization profile and preferences' },
 ] as const
 
@@ -218,6 +220,8 @@ export function Workspace({ session, signOutButton, passwordForm }: {
             <MembersPage session={session} />
           ) : page?.id === 'invitations' ? (
             <InvitationsPage session={session} />
+          ) : page?.id === 'departments' ? (
+            <DepartmentsPage session={session} />
           ) : page?.id === 'settings' ? (
             <><h1>Settings</h1>{passwordForm}</>
           ) : (

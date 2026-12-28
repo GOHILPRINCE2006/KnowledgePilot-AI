@@ -95,7 +95,7 @@ it('uses the workspace cookie route and presents success on the sign-in page', a
   const request = vi.fn()
     .mockResolvedValueOnce(Response.json({
       user: { id: 'user', full_name: 'Sam Lee', email: 'sam@example.com' },
-      organization: { name: 'Acme' },
+      organization: { id: 'acme', name: 'Acme' },
       membership: { id: 'member', role: 'MEMBER', joined_at: '2026-01-01' },
     }))
     .mockResolvedValueOnce(Response.json(policy))

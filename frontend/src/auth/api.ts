@@ -14,7 +14,7 @@ export type OrgMembershipInfo = {
 }
 export type Session =
   | { context: 'platform'; user: User; role?: string }
-  | { context: 'org'; user: User; organization: string; membership: OrgMembershipInfo }
+  | { context: 'org'; user: User; organization: string; organizationId: string; membership: OrgMembershipInfo }
 
 const endpoints = { platform: '/auth', org: '/org/auth' }
 
@@ -80,6 +80,7 @@ export async function getSession(context: Context, signal?: AbortSignal): Promis
   }
   if (
     typeof data?.organization?.name !== 'string' ||
+    typeof data.organization.id !== 'string' ||
     !data.membership ||
     typeof data.membership.id !== 'string' ||
     typeof data.user?.id !== 'string' ||
@@ -91,6 +92,7 @@ export async function getSession(context: Context, signal?: AbortSignal): Promis
     context,
     user: readUser(data.user),
     organization: data.organization.name,
+    organizationId: data.organization.id,
     membership: {
       id: data.membership.id,
       userId: data.user.id,

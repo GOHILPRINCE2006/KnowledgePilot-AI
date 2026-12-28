@@ -32,10 +32,16 @@ export class OrgApiError extends Error {
 async function readDetail(response: Response, fallback: string): Promise<string> {
   const body = await response.json().catch(() => null)
   if (typeof body?.detail === 'string' && body.detail.trim()) return body.detail
+  if (response.status === 422 && Array.isArray(body?.detail)) {
+    const messages = body.detail.flatMap((issue: { msg?: unknown }) =>
+      typeof issue?.msg === 'string' ? [issue.msg] : [],
+    )
+    if (messages.length) return messages.join(' ')
+  }
   return fallback
 }
 
-async function ensureOk(response: Response, fallback: string): Promise<Response> {
+export async function ensureOk(response: Response, fallback: string): Promise<Response> {
   if (response.ok) return response
   if (response.status === 401) {
     throw new OrgApiError(401, 'Your session has expired. Sign in again.')
