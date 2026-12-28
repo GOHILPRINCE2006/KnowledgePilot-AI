@@ -205,7 +205,7 @@ class OrganizationMemberCreateRequest(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
     email: EmailStr
     password: str | None = Field(default=None, max_length=128)
-    role: OrganizationRole = OrganizationRole.MEMBER
+    role: OrganizationRole = OrganizationRole.EMPLOYEE
     must_change_password: bool = True
 
     @field_validator("full_name")

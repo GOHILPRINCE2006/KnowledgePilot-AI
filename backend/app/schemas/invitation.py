@@ -10,12 +10,12 @@ from app.schemas.user import UserRead
 
 
 class InvitationCreateRequest(BaseModel):
-    """Payload for an organization OWNER/ADMIN to invite a user by email."""
+    """Payload for an organization Owner or Manager to invite a user by email."""
 
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
-    role: OrganizationRole = OrganizationRole.MEMBER
+    role: OrganizationRole = OrganizationRole.EMPLOYEE
 
 
 class InvitationRead(BaseModel):

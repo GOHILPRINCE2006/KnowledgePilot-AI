@@ -61,6 +61,14 @@ class OrganizationRoleForbiddenError(Exception):
     """Raised when an actor lacks organization-level authority for the target role change."""
 
 
+def check_management_role(actor_org_role: OrganizationRole | None) -> None:
+    # Platform routes authorize separately and supply no organization role.
+    if actor_org_role is not None and not actor_org_role.can_manage:
+        raise OrganizationRoleForbiddenError(
+            "Only organization Owners and Managers can perform this action."
+        )
+
+
 def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -411,7 +419,8 @@ def add_organization_member(
     actor_org_role: OrganizationRole | None = None,
 ) -> OrganizationMembership:
     """Create a new unified user or attach an existing user to an organization."""
-    if actor_org_role == OrganizationRole.ADMIN and role == OrganizationRole.OWNER:
+    check_management_role(actor_org_role)
+    if actor_org_role == OrganizationRole.MANAGER and role == OrganizationRole.OWNER:
         raise OrganizationRoleForbiddenError(
             "Only an organization OWNER can assign the OWNER role."
         )
@@ -461,6 +470,7 @@ def update_organization_member(
     actor_org_role: OrganizationRole | None = None,
 ) -> OrganizationMembership:
     """Update a membership's role or active status within the organization."""
+    check_management_role(actor_org_role)
     membership = db.scalar(
         select(OrganizationMembership)
         .options(joinedload(OrganizationMembership.user))
@@ -482,7 +492,7 @@ def update_organization_member(
                 "You cannot change your own organization role."
             )
 
-    if actor_org_role == OrganizationRole.ADMIN:
+    if actor_org_role == OrganizationRole.MANAGER:
         if membership.role == OrganizationRole.OWNER:
             raise OrganizationRoleForbiddenError(
                 "Only an organization OWNER can modify an OWNER membership."
@@ -511,6 +521,7 @@ def remove_organization_member(
     actor_org_role: OrganizationRole | None = None,
 ) -> None:
     """Remove a user's membership from an organization without deleting their unified user record."""
+    check_management_role(actor_org_role)
     membership = db.scalar(
         select(OrganizationMembership).where(
             OrganizationMembership.id == membership_id,
@@ -526,7 +537,7 @@ def remove_organization_member(
         )
 
     if (
-        actor_org_role == OrganizationRole.ADMIN
+        actor_org_role == OrganizationRole.MANAGER
         and membership.role == OrganizationRole.OWNER
     ):
         raise OrganizationRoleForbiddenError(

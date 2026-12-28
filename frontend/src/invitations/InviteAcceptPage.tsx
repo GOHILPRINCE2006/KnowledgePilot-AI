@@ -1,9 +1,9 @@
 import { useEffect, type FormEvent } from 'react'
 import { Brand } from '../Brand'
-import { formatDateTime, formatRoleLabel } from '../applications/api'
+import { formatDateTime } from '../applications/api'
 import { Skeleton } from '../components/Skeleton'
 import { StatusBadge } from '../components/StatusBadge'
-import { roleBadgeTone } from '../org/api'
+import { orgRoleLabels, roleBadgeTone } from '../org/api'
 import { Icon } from '../workspace/Icon'
 import flight from '../auth/flight.svg'
 import landscape from '../workspace/landscape.svg'
@@ -23,7 +23,7 @@ function InvitationSummary({ preview }: { preview: InvitationPreview }) {
       <div>
         <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Role</dt>
         <dd className="mt-1">
-          <StatusBadge label={formatRoleLabel(preview.role)} tone={roleBadgeTone(preview.role)} />
+          <StatusBadge label={orgRoleLabels[preview.role]} tone={roleBadgeTone(preview.role)} />
         </dd>
       </div>
       <div className="sm:col-span-2">

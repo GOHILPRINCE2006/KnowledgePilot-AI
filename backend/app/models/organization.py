@@ -35,11 +35,15 @@ class OrganizationStatus(StrEnum):
 
 
 class OrganizationRole(StrEnum):
-    """Role assigned to a unified user within an organization."""
+    """Organization roles. API and PostgreSQL use ADMIN for Manager and MEMBER for Employee."""
 
     OWNER = "OWNER"
-    ADMIN = "ADMIN"
-    MEMBER = "MEMBER"
+    MANAGER = "ADMIN"
+    EMPLOYEE = "MEMBER"
+
+    @property
+    def can_manage(self) -> bool:
+        return self in (OrganizationRole.OWNER, OrganizationRole.MANAGER)
 
 
 def normalize_slug(value: str) -> str:
@@ -199,12 +203,13 @@ class OrganizationMembership(Base):
         Enum(
             OrganizationRole,
             name="organization_role_enum",
+            values_callable=lambda roles: [role.value for role in roles],
             native_enum=True,
             create_constraint=True,
         ),
         nullable=False,
-        default=OrganizationRole.MEMBER,
-        server_default=OrganizationRole.MEMBER.value,
+        default=OrganizationRole.EMPLOYEE,
+        server_default=OrganizationRole.EMPLOYEE.value,
         index=True,
     )
     invited_by: Mapped[uuid.UUID | None] = mapped_column(

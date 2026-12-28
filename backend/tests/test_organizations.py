@@ -444,6 +444,18 @@ def test_unified_identity_roles_and_org_isolation(
     assert client.get("/api/v1/platform/organizations").status_code == 401
     assert client.get("/api/v1/org/members").status_code == 403
 
+    # Employee privileges are scoped to Microsoft, even for an Owner elsewhere.
+    members = "/api/v1/org/members"
+    me = client.get("/api/v1/org/auth/me")
+    assert me.status_code == 200
+    assert me.json()["membership"]["role"] == "MEMBER"
+    assert client.get("/api/v1/org/settings").status_code == 200
+    assert client.patch("/api/v1/org/settings", json={"default_language": "fr"}).status_code == 403
+    for role in ("ADMIN", "OWNER"):
+        assert client.patch(f"{members}/{msft_membership['id']}", json={"role": role}).status_code == 403
+    assert client.patch(f"{members}/{google_membership['id']}", json={"role": "MEMBER"}).status_code == 403
+    assert client.post(members, json={"full_name": "New User", "email": multi_email, "role": "OWNER"}).status_code == 403
+
     # Log in as Multi Org Person in Google (OWNER role) -> can invite an org ADMIN.
     client.post("/api/v1/org/auth/logout")
     google_login = client.post(
@@ -471,6 +483,17 @@ def test_unified_identity_roles_and_org_isolation(
     assert invite_resp.status_code == 201
     org_admin_membership = invite_resp.json()
     assert org_admin_membership["invited_by"] == google_membership["user_id"]
+
+    # Owner can create an Employee (default role) and promote them to Manager.
+    employee = client.post(members, json={
+        "full_name": "New Employee",
+        "email": f"employee.{suffix}@example.com",
+        "password": "EmployeePass!2026",
+    })
+    assert employee.status_code == 201
+    assert employee.json()["role"] == "MEMBER"
+    employee_path = f"{members}/{employee.json()['id']}"
+    assert client.patch(employee_path, json={"role": "ADMIN"}).json()["role"] == "ADMIN"
 
     # OWNER cannot demote/deactivate/remove themselves.
     assert (
@@ -534,6 +557,14 @@ def test_unified_identity_roles_and_org_isolation(
         client.delete(f"/api/v1/org/members/{google_membership['id']}").status_code
         == 403
     )
+
+    # A Manager can assign Employee but cannot promote anyone to Owner.
+    assert client.patch(employee_path, json={"role": "OWNER"}).status_code == 403
+    assert client.patch(employee_path, json={"role": "MEMBER"}).json()["role"] == "MEMBER"
+    employees = client.get(members, params={"role": "MEMBER"}).json()["items"]
+    assert employee.json()["id"] in {item["id"] for item in employees}
+    assert all(item["role"] == "MEMBER" for item in employees)
+    assert client.patch(f"{members}/{msft_membership['id']}", json={"role": "ADMIN"}).status_code == 404
 
     # Removing a membership keeps the unified user record and other org memberships intact.
     google_admin_cookie = client.cookies.get(get_settings().org_auth_cookie_name)

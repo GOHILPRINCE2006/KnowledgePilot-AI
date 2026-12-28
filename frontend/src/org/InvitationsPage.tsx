@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { Session } from '../auth/api'
-import { formatDateTime, formatRoleLabel } from '../applications/api'
+import { formatDateTime } from '../applications/api'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { Skeleton } from '../components/Skeleton'
 import { StatusBadge } from '../components/StatusBadge'
 import { Icon } from '../workspace/Icon'
-import { invitationStatusBadge, roleBadgeTone } from './api'
+import { canManageOrganization, invitationStatusBadge, orgRoleLabels, roleBadgeTone } from './api'
 import { InviteMemberModal } from './InviteMemberModal'
 import type { InvitationRead, InvitationStatus } from './types'
 import { useInvitations } from './useOrgManagement'
@@ -54,7 +54,7 @@ function ReadOnlyInvitationsView({
       <div className="notice-banner notice-info" role="status">
         <Icon name="shield" size={18} />
         <span>
-          Only organization Owners and Admins can view, send, resend, or revoke invitations.
+          Only organization Owners and Managers can view, send, resend, or revoke invitations.
         </span>
       </div>
       <section className="card empty-state">
@@ -62,7 +62,7 @@ function ReadOnlyInvitationsView({
           <Icon name="invitations" size={24} />
         </span>
         <h2>Read-only access</h2>
-        <p>Contact an organization Owner or Admin if someone needs to be invited.</p>
+        <p>Contact an organization Owner or Manager if someone needs to be invited.</p>
       </section>
     </div>
   )
@@ -74,7 +74,7 @@ export function InvitationsPage({
   session: Extract<Session, { context: 'org' }>
 }) {
   const actorRole = session.membership.role
-  const canManage = actorRole === 'OWNER' || actorRole === 'ADMIN'
+  const canManage = canManageOrganization(actorRole)
   const {
     items,
     memberNames,
@@ -271,7 +271,7 @@ export function InvitationsPage({
                         </td>
                         <td>
                           <StatusBadge
-                            label={formatRoleLabel(invitation.role)}
+                            label={orgRoleLabels[invitation.role]}
                             tone={roleBadgeTone(invitation.role)}
                           />
                         </td>
@@ -337,7 +337,7 @@ export function InvitationsPage({
                         </p>
                         <div className="mt-1.5 flex flex-wrap items-center gap-2">
                           <StatusBadge
-                            label={formatRoleLabel(invitation.role)}
+                            label={orgRoleLabels[invitation.role]}
                             tone={roleBadgeTone(invitation.role)}
                           />
                           <StatusBadge

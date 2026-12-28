@@ -172,16 +172,13 @@ def require_org_owner(
     return org_context
 
 
-def require_org_admin(
+def require_org_manager(
     org_context: OrgContext = Depends(get_current_org_context),
 ) -> OrgContext:
-    """Allow access to active OWNER or ADMIN members of an active organization."""
-    if org_context.membership.role not in {
-        OrganizationRole.OWNER,
-        OrganizationRole.ADMIN,
-    }:
+    """Allow only organization Owners and Managers, regardless of platform role."""
+    if not org_context.membership.role.can_manage:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Organization administrator privileges required",
+            detail="Only organization Owners and Managers can perform this action.",
         )
     return org_context

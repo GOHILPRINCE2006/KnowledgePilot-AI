@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_org_context, OrgContext, require_org_admin
+from app.api.deps import get_current_org_context, OrgContext, require_org_manager
 from app.core.config import get_settings
 from app.core.security import create_org_access_token
 from app.db.session import get_db
@@ -170,7 +170,7 @@ def get_own_organization_settings(
     org_context: OrgContext = Depends(get_current_org_context),
     db: Session = Depends(get_db),
 ) -> OrganizationSettingsRead:
-    """Retrieve settings for the authenticated user's organization (read-only for MEMBER)."""
+    """Retrieve settings for the authenticated user's organization (read-only for Employees)."""
     try:
         settings = get_or_create_organization_settings(
             db, org_context.organization.id
@@ -187,10 +187,10 @@ def get_own_organization_settings(
 @router.patch("/settings", response_model=OrganizationSettingsRead)
 def edit_own_organization_settings(
     payload: OrganizationSettingsUpdateRequest,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> OrganizationSettingsRead:
-    """Update settings for the authenticated OWNER or ADMIN's organization."""
+    """Update settings for the authenticated Owner or Manager's organization."""
     updates = payload.model_dump(exclude_unset=True)
     try:
         settings = update_organization_settings(
@@ -214,10 +214,10 @@ def list_own_organization_members(
     search: str | None = Query(default=None, max_length=150),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> OrganizationMemberListResponse:
-    """List members belonging to the authenticated OWNER or ADMIN's organization."""
+    """List members belonging to the authenticated Owner or Manager's organization."""
     try:
         memberships, total = list_organization_members(
             db,
@@ -249,10 +249,10 @@ def list_own_organization_members(
 )
 def add_own_organization_member(
     payload: OrganizationMemberCreateRequest,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> OrganizationMembershipRead:
-    """Add a member to the authenticated OWNER or ADMIN's organization."""
+    """Add a member to the authenticated Owner or Manager's organization."""
     try:
         membership = add_organization_member(
             db,
@@ -293,10 +293,10 @@ def add_own_organization_member(
 def update_own_organization_member(
     membership_id: uuid.UUID,
     payload: OrganizationMemberUpdateRequest,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> OrganizationMembershipRead:
-    """Update a member's role or status inside the authenticated OWNER or ADMIN's organization."""
+    """Update a member's role or status inside the authenticated Owner or Manager's organization."""
     try:
         membership = update_organization_member(
             db,
@@ -333,10 +333,10 @@ def update_own_organization_member(
 )
 def remove_own_organization_member(
     membership_id: uuid.UUID,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> Response:
-    """Remove a member from the authenticated OWNER or ADMIN's organization."""
+    """Remove a member from the authenticated Owner or Manager's organization."""
     try:
         remove_organization_member(
             db,
@@ -372,10 +372,10 @@ def remove_own_organization_member(
 def invite_own_organization_member(
     payload: InvitationCreateRequest,
     background_tasks: BackgroundTasks,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> InvitationRead:
-    """Create an email invitation for the authenticated OWNER or ADMIN's organization."""
+    """Create an email invitation for the authenticated Owner or Manager's organization."""
     try:
         invitation, email_message = create_invitation(
             db,
@@ -412,10 +412,10 @@ def list_own_organization_invitations(
     search: str | None = Query(default=None, max_length=150),
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> InvitationListResponse:
-    """List invitations for the authenticated OWNER or ADMIN's organization."""
+    """List invitations for the authenticated Owner or Manager's organization."""
     try:
         invitations, total = list_organization_invitations(
             db,
@@ -446,7 +446,7 @@ def list_own_organization_invitations(
 def resend_own_organization_invitation(
     invitation_id: uuid.UUID,
     background_tasks: BackgroundTasks,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> InvitationRead:
     """Rotate token, extend expiration, and queue a resend email for an invitation."""
@@ -488,7 +488,7 @@ def resend_own_organization_invitation(
 )
 def revoke_own_organization_invitation(
     invitation_id: uuid.UUID,
-    org_context: OrgContext = Depends(require_org_admin),
+    org_context: OrgContext = Depends(require_org_manager),
     db: Session = Depends(get_db),
 ) -> InvitationRead:
     """Revoke a pending or expired invitation for the authenticated organization."""

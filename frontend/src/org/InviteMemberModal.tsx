@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ConfirmModal } from '../components/ConfirmModal'
+import { orgRoleLabels } from './api'
 import type { InvitableRole } from './types'
 
 const EMAIL_RE = /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/
@@ -93,8 +94,8 @@ export function InviteMemberModal({
             className="block h-11 w-full rounded-control border border-slate-300 bg-surface px-3.5 text-sm text-ink shadow-panel outline-none focus:border-primary focus:ring-3 focus:ring-blue-100 disabled:bg-canvas"
             onChange={event => setRole(event.target.value as InvitableRole)}
           >
-            <option value="MEMBER">Member</option>
-            <option value="ADMIN">Admin</option>
+            <option value="MEMBER">{orgRoleLabels.MEMBER}</option>
+            <option value="ADMIN">{orgRoleLabels.ADMIN}</option>
           </select>
         </div>
         {error && (

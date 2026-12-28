@@ -19,6 +19,7 @@ from app.core.security import (
 )
 from app.db.session import get_db, get_engine
 from app.main import app
+from app.models.organization import Organization, OrganizationMembership, OrganizationRole
 from app.models.organization_invitation import (
     InvitationStatus,
     OrganizationInvitation,
@@ -128,6 +129,42 @@ def _extract_token(message: EmailMessage) -> str:
     match = _TOKEN_URL_RE.search(message.text_body)
     assert match is not None, "Invitation URL token missing from email body"
     return match.group(1)
+
+
+def test_manager_cannot_replace_inactive_owner_with_employee(
+    client: TestClient, db_session: Session
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    org = Organization(name="Role checks", slug=f"role-checks-{suffix}")
+    password = "ExamplePassword!2026"
+    manager, owner = [
+        _create_user(
+            db_session, role=PlatformRole.NONE, full_name=name,
+            email=f"{name}.{suffix}@example.com", password=password,
+        )
+        for name in ("Manager", "Owner")
+    ]
+    db_session.add(OrganizationMembership(
+        organization=org, user=manager, role=OrganizationRole.MANAGER,
+    ))
+    db_session.commit()
+    _org_login(client, manager.email, password, org.slug)
+    with patch("app.api.org.send_email_in_background") as send:
+        response = client.post("/api/v1/org/invitations", json={"email": owner.email})
+    assert response.status_code == 201
+    assert response.json()["role"] == OrganizationRole.EMPLOYEE.value == "MEMBER"
+    token = _extract_token(send.call_args.args[0])
+
+    # The target became an inactive Owner after the Manager sent the invitation.
+    membership = OrganizationMembership(
+        organization=org, user=owner, role=OrganizationRole.OWNER, is_active=False,
+    )
+    db_session.add(membership)
+    db_session.commit()
+    assert client.post("/api/v1/invitations/accept", json={"token": token}).status_code == 409
+    db_session.refresh(membership)
+    assert not membership.is_active and membership.role == OrganizationRole.OWNER
+    assert client.post("/api/v1/org/invitations", json={"email": owner.email}).status_code == 403
 
 
 def test_token_generation_and_constant_time_verification() -> None:
@@ -340,6 +377,7 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
 
     raw_token = _extract_token(sent_emails[-1])
     assert sent_emails[-1].to_email == new_user_email
+    assert "as Employee." in sent_emails[-1].text_body
     assert "https://app.knowledgepilot.example.com/invite/" in sent_emails[-1].text_body
 
     # Stored row contains ONLY the hash, never plaintext token.
@@ -453,6 +491,7 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
             json={"email": existing_email, "role": "ADMIN"},
         )
     assert exist_inv_resp.status_code == 201
+    assert "as Manager." in sent_emails[-1].text_body
     exist_token = _extract_token(sent_emails[-1])
 
     # Existing user preview shows requires_account_setup = False.
@@ -491,6 +530,15 @@ def test_full_invitation_lifecycle_onboarding_security_and_isolation(
         == 403
     )
     assert client.get("/api/v1/org/invitations").status_code == 403
+
+    for action in ("resend", "revoke"):
+        url = f"/api/v1/org/invitations/{inv_data['id']}/{action}"
+        assert client.post(url).status_code == 403
+
+    # An Employee cannot change or remove another member in the same organization.
+    target = f"/api/v1/org/members/{exist_accept.json()['membership']['id']}"
+    assert client.patch(target, json={"role": "MEMBER"}).status_code == 403
+    assert client.delete(target).status_code == 403
 
     # Expired invitation flow + resend rotation.
     client.cookies.clear()

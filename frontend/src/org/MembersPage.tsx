@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import type { OrgRole, Session } from '../auth/api'
-import { formatDateTime, formatRoleLabel } from '../applications/api'
+import { formatDateTime } from '../applications/api'
 import { ConfirmModal } from '../components/ConfirmModal'
 import { Skeleton } from '../components/Skeleton'
 import { StatusBadge } from '../components/StatusBadge'
 import { Icon } from '../workspace/Icon'
-import { getInitials, roleBadgeTone } from './api'
+import { canManageOrganization, getInitials, orgRoleLabels, roleBadgeTone } from './api'
 import type { OrganizationMembershipRead } from './types'
 import { useMembers } from './useOrgManagement'
 
 const ROLE_TABS: Array<{ label: string; value?: OrgRole }> = [
   { label: 'All' },
-  { label: 'Owner', value: 'OWNER' },
-  { label: 'Admin', value: 'ADMIN' },
-  { label: 'Member', value: 'MEMBER' },
+  { label: orgRoleLabels.OWNER, value: 'OWNER' },
+  { label: orgRoleLabels.ADMIN, value: 'ADMIN' },
+  { label: orgRoleLabels.MEMBER, value: 'MEMBER' },
 ]
 
 function MembersSkeleton() {
@@ -56,7 +56,7 @@ function ReadOnlyMemberView({
       <div className="notice-banner notice-info" role="status">
         <Icon name="shield" size={18} />
         <span>
-          Only organization Owners and Admins can view the full member directory or manage team roles.
+          Only organization Owners and Managers can view the full member directory or manage team roles.
         </span>
       </div>
       <section className="card overflow-hidden">
@@ -80,7 +80,7 @@ function ReadOnlyMemberView({
             <dt>Role</dt>
             <dd>
               <StatusBadge
-                label={formatRoleLabel(session.membership.role)}
+                label={orgRoleLabels[session.membership.role]}
                 tone={roleBadgeTone(session.membership.role)}
               />
             </dd>
@@ -105,7 +105,7 @@ export function MembersPage({
   session: Extract<Session, { context: 'org' }>
 }) {
   const actorRole = session.membership.role
-  const canManage = actorRole === 'OWNER' || actorRole === 'ADMIN'
+  const canManage = canManageOrganization(actorRole)
   const {
     items,
     total,
@@ -195,7 +195,7 @@ export function MembersPage({
         </div>
       )}
 
-      {actionError && (
+      {actionError && !roleTarget && (
         <div className="notice-banner notice-danger" role="alert">
           <Icon name="alert" size={18} />
           <span>{actionError}</span>
@@ -314,7 +314,7 @@ export function MembersPage({
                         </td>
                         <td>
                           <StatusBadge
-                            label={formatRoleLabel(member.role)}
+                            label={orgRoleLabels[member.role]}
                             tone={roleBadgeTone(member.role)}
                           />
                         </td>
@@ -389,7 +389,7 @@ export function MembersPage({
                         </div>
                       </div>
                       <StatusBadge
-                        label={formatRoleLabel(member.role)}
+                        label={orgRoleLabels[member.role]}
                         tone={roleBadgeTone(member.role)}
                       />
                     </div>
@@ -486,10 +486,11 @@ export function MembersPage({
         >
           {assignableRoles.map(role => (
             <option key={role} value={role}>
-              {formatRoleLabel(role)}
+              {orgRoleLabels[role]}
             </option>
           ))}
         </select>
+        {actionError && <p className="mt-3 text-sm text-red-800" role="alert">{actionError}</p>}
       </ConfirmModal>
 
       <ConfirmModal

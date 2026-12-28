@@ -5,6 +5,7 @@ import {
   listInvitations,
   listMembers,
   OrgApiError,
+  orgRoleLabels,
   removeMember,
   resendInvitation,
   revokeInvitation,
@@ -94,7 +95,7 @@ export function useMembers(enabled: boolean) {
         setItems(current =>
           current.map(item => (item.id === membershipId ? updated : item)),
         )
-        setActionNotice(`${updated.user.full_name}'s role updated to ${updated.role}.`)
+        setActionNotice(`${updated.user.full_name}'s role updated to ${orgRoleLabels[updated.role]}.`)
         return true
       } catch (failure) {
         setActionError(
@@ -248,7 +249,7 @@ export function useInvitations(enabled: boolean) {
       setActionNotice('')
       try {
         const created = await createInvitation({ email, role })
-        setActionNotice(`Invitation sent to ${created.email}.`)
+        setActionNotice(`Invitation sent to ${created.email} as ${orgRoleLabels[created.role]}.`)
         setReloadTick(tick => tick + 1)
         return { ok: true }
       } catch (failure) {

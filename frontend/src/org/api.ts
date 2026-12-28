@@ -10,6 +10,17 @@ import type {
   OrganizationMembershipRead,
 } from './types'
 
+// Keep organization labels separate from platform roles with the same wire value.
+export const orgRoleLabels: Record<OrgRole, string> = {
+  OWNER: 'Owner',
+  ADMIN: 'Manager',
+  MEMBER: 'Employee',
+}
+
+export function canManageOrganization(role: OrgRole): boolean {
+  return role === 'OWNER' || role === 'ADMIN'
+}
+
 export class OrgApiError extends Error {
   readonly status: number
   constructor(status: number, message: string) {

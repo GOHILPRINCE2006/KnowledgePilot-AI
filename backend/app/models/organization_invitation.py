@@ -68,11 +68,12 @@ class OrganizationInvitation(Base):
         ENUM(
             OrganizationRole,
             name="organization_role_enum",
+            values_callable=lambda roles: [role.value for role in roles],
             create_type=False,
         ),
         nullable=False,
-        default=OrganizationRole.MEMBER,
-        server_default=OrganizationRole.MEMBER.value,
+        default=OrganizationRole.EMPLOYEE,
+        server_default=OrganizationRole.EMPLOYEE.value,
         index=True,
     )
     invited_by: Mapped[uuid.UUID | None] = mapped_column(
