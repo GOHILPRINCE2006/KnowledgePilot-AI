@@ -4,6 +4,7 @@ from app.models.application import (
     OrganizationApplication,
     OwnerActivationToken,
 )
+from app.models.department import Department
 from app.models.organization import (
     Organization,
     OrganizationMembership,
@@ -19,6 +20,7 @@ from app.models.user import PlatformRole, User
 
 __all__ = [
     "ApplicationStatus",
+    "Department",
     "EmailStatus",
     "OrganizationApplication",
     "OwnerActivationToken",

@@ -22,6 +22,7 @@ from app.db.base import Base
 from app.models.user import User, normalize_email
 
 if TYPE_CHECKING:
+    from app.models.department import Department
     from app.models.organization_settings import OrganizationSettings
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9]+")
@@ -123,6 +124,9 @@ class Organization(Base):
         onupdate=lambda: datetime.now(timezone.utc),
     )
 
+    departments: Mapped[list["Department"]] = relationship(
+        back_populates="organization", cascade="all, delete-orphan", passive_deletes=True
+    )
     memberships: Mapped[list["OrganizationMembership"]] = relationship(
         back_populates="organization",
         cascade="all, delete-orphan",

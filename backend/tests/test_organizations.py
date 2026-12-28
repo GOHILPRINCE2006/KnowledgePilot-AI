@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.security import hash_password
 from app.db.session import get_db, get_engine
 from app.main import app
+from app.models.organization import Organization, OrganizationMembership, OrganizationRole
 from app.models.user import PlatformRole, User
 
 
@@ -85,6 +86,116 @@ def _platform_login(client: TestClient, email: str, password: str) -> None:
         json={"email": email, "password": password},
     )
     assert resp.status_code == 200
+
+
+DEPARTMENTS = "/api/v1/org/departments"
+
+
+@pytest.fixture()
+def department_login(client: TestClient, db_session: Session):
+    """Use real org cookies, including a platform admin with no org management rights."""
+    suffix = uuid.uuid4().hex[:10]
+    password = "DepartmentTest!2026"
+    orgs = [Organization(name=name, slug=f"{name}-{suffix}") for name in ("alpha", "beta")]
+    users = {}
+    for role in OrganizationRole:
+        user = _create_user(
+            db_session,
+            role=PlatformRole.ADMIN if role == OrganizationRole.EMPLOYEE else PlatformRole.NONE,
+            email=f"{role.value.lower()}-{suffix}@example.com",
+            password=password,
+            full_name=f"Test {role.name}",
+        )
+        users[role] = user
+        db_session.add(OrganizationMembership(organization=orgs[0], user=user, role=role))
+    db_session.add(OrganizationMembership(
+        organization=orgs[1], user=users[OrganizationRole.OWNER], role=OrganizationRole.OWNER
+    ))
+    db_session.commit()
+
+    def login(role=OrganizationRole.OWNER, org_index=0):
+        client.cookies.clear()
+        org = orgs[org_index]
+        result = client.post("/api/v1/org/auth/login", json={
+            "email": users[role].email, "password": password, "organization_slug": org.slug,
+        })
+        assert result.status_code == 200
+        return str(org.id)
+
+    return login
+
+
+def test_department_lifecycle(client: TestClient, department_login) -> None:
+    org_id = department_login()
+    created = client.post(DEPARTMENTS, json={"name": "  Research  ", "description": "Labs"})
+    assert created.status_code == 201
+    item = created.json()
+    assert item["organization_id"] == org_id
+    assert item["name"] == "Research" and item["is_active"]
+    path = f"{DEPARTMENTS}/{item['id']}"
+    assert client.get(path).json() == item
+    assert client.post(DEPARTMENTS, json={"name": " research "}).status_code == 409
+    assert client.post(DEPARTMENTS, json={"name": "Finance"}).status_code == 201
+    page = client.get(DEPARTMENTS, params={"limit": 1, "offset": 1}).json()
+    assert page["total"] == 2 and page["items"] == [item]
+
+    assert client.patch(path, json={"name": "FINANCE"}).status_code == 409
+    assert client.get(path).json() == item
+    renamed = client.patch(path, json={"name": "Engineering"}).json()
+    assert renamed["name"] == "Engineering" and renamed["description"] == "Labs"
+    assert client.patch(path, json={"description": None}).json()["description"] is None
+    for _ in range(2):
+        assert client.patch(path + "/deactivate").json()["is_active"] is False
+    assert client.get(path).json()["is_active"] is False
+    assert client.post(DEPARTMENTS, json={"name": "Engineering"}).status_code == 409
+    active = client.get(DEPARTMENTS, params={"is_active": True}).json()
+    assert active["total"] == 1 and active["items"][0]["name"] == "Finance"
+    inactive = client.get(DEPARTMENTS, params={"is_active": False}).json()
+    assert inactive["total"] == 1 and inactive["items"][0]["id"] == item["id"]
+
+
+@pytest.mark.parametrize("role", [OrganizationRole.MANAGER, OrganizationRole.EMPLOYEE])
+def test_department_read_only_members(client: TestClient, department_login, role) -> None:
+    department_login()
+    item = client.post(DEPARTMENTS, json={"name": "Operations"}).json()
+    path = f"{DEPARTMENTS}/{item['id']}"
+    department_login(role)
+    assert client.get(DEPARTMENTS).json()["items"] == [item]
+    assert client.post(DEPARTMENTS, json={"name": "Sales"}).status_code == 403
+    assert client.patch(path, json={"name": "Sales"}).status_code == 403
+    assert client.patch(path + "/deactivate").status_code == 403
+    assert client.get(path).json() == item
+
+
+def test_department_tenant_isolation(client: TestClient, department_login) -> None:
+    first_org = department_login()
+    item = client.post(DEPARTMENTS, json={"name": "Sales"}).json()
+    path = f"{DEPARTMENTS}/{item['id']}"
+    # Even an Owner of both tenants can only use the current cookie's organization.
+    second_org = department_login(org_index=1)
+    assert client.get(DEPARTMENTS).json()["total"] == 0
+    assert client.get(path).status_code == 404
+    assert client.patch(path, json={"name": "Other"}).status_code == 404
+    assert client.patch(path + "/deactivate").status_code == 404
+    assert client.post(DEPARTMENTS, json={"name": "Sales", "organization_id": first_org}).status_code == 422
+    same_name = client.post(DEPARTMENTS, json={"name": "Sales"})
+    assert same_name.status_code == 201 and same_name.json()["organization_id"] == second_org
+    department_login()
+    assert client.get(DEPARTMENTS).json()["items"] == [item]
+
+
+def test_department_auth_and_validation(client: TestClient, department_login) -> None:
+    path = f"{DEPARTMENTS}/{uuid.uuid4()}"
+    assert client.get(DEPARTMENTS).status_code == 401
+    assert client.get(path).status_code == 401
+    assert client.post(DEPARTMENTS, json={"name": "Sales"}).status_code == 401
+    assert client.patch(path, json={"name": "Sales"}).status_code == 401
+    assert client.patch(path + "/deactivate").status_code == 401
+    department_login()
+    for name in ("   ", "x" * 151, "Sales\x00", None):
+        assert client.post(DEPARTMENTS, json={"name": name}).status_code == 422
+    for patch in ({}, {"name": None}, {"is_active": False}, {"organization_id": str(uuid.uuid4())}):
+        assert client.patch(path, json=patch).status_code == 422
 
 
 def test_organization_endpoints_require_auth(client: TestClient) -> None:

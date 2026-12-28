@@ -1,0 +1,54 @@
+import uuid
+from datetime import datetime
+from typing import Annotated, Self
+
+from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
+
+# PostgreSQL text columns cannot store NUL characters.
+DepartmentName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150, pattern=r"^[^\x00]*$")
+]
+Description = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=1000, pattern=r"^[^\x00]*$")
+]
+
+
+class DepartmentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: DepartmentName
+    description: Description | None = None
+
+
+class DepartmentUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: DepartmentName | None = None
+    description: Description | None = None
+
+    @model_validator(mode="after")
+    def validate_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Provide a name or description.")
+        if "name" in self.model_fields_set and self.name is None:
+            raise ValueError("Department name cannot be null.")
+        return self
+
+
+class DepartmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    name: str
+    description: str | None
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DepartmentListResponse(BaseModel):
+    items: list[DepartmentRead]
+    total: int
+    limit: int
+    offset: int
